@@ -565,6 +565,48 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     const d = Math.round(v.dessous / 5) * 5 + 15, e = v.poitrine - v.dessous, B = ['AA', 'A', 'B', 'C', 'D', 'E', 'F', 'G'], i = Math.round((e - 11) / 2);
     if (i < 0 || i >= B.length) return { titre: 'Mesures hors du tableau courant', valeur: null, unite: 't', lignes: [] };
     return { titre: 'Taille française indicative', valeur: `${d}${B[i]}`, unite: 't', lignes: [['Taille européenne (Allemagne, Suisse)', `${d - 15}${B[i]}`, 't'], ['Écart entre les deux mesures, en cm', e, 'n'], ['Taille voisine, dos plus large', i > 0 ? `${d + 5}${B[i - 1]}` : '—', 't'], ['Taille voisine, dos plus serré', i < B.length - 1 ? `${d - 5}${B[i + 1]}` : '—', 't']] };
+  },
+  'convertisseur-temperature': v => {
+    const c = v.de === 'f' ? (v.valeur - 32) * 5 / 9 : v.de === 'k' ? v.valeur - 273.15 : v.valeur;
+    if (c < -273.15 - 1e-9) return { titre: 'Sous le zéro absolu', valeur: null, unite: 't', lignes: [] };
+    const out = { c, f: c * 9 / 5 + 32, k: c + 273.15 } as Record<string, number>, nom = { c: '°C', f: '°F', k: 'K' } as Record<string, string>;
+    return { titre: `Température en ${nom[v.vers]}`, valeur: out[v.vers], unite: 'n', lignes: [['En degrés Celsius', out.c, 'n'], ['En degrés Fahrenheit', out.f, 'n'], ['En kelvins', out.k, 'n']] };
+  },
+  'proportions-image': v => {
+    if (!(v.largeur > 0 && v.hauteur > 0 && v.nouvelle > 0)) return { titre: 'Dimensions à renseigner', valeur: null, unite: 't', lignes: [] };
+    const l = Math.round(v.largeur), h = Math.round(v.hauteur), g = pgcd(l, h), r = v.largeur / v.hauteur;
+    const x = v.connue === 'largeur' ? v.nouvelle / r : v.nouvelle * r;
+    return { titre: v.connue === 'largeur' ? 'Nouvelle hauteur en pixels' : 'Nouvelle largeur en pixels', valeur: Math.round(x), unite: 'n', lignes: [['Format simplifié', `${l / g}:${h / g}`, 't'], ['Rapport largeur ÷ hauteur', r, 'n'], ['Valeur exacte avant arrondi', x, 'n']] };
+  },
+  'combinaisons-arrangements': v => {
+    const N = Math.round(v.n), K = Math.round(v.k);
+    if (K > N || N < 0 || K < 0) return { titre: 'k doit être inférieur ou égal à n', valeur: null, unite: 't', lignes: [] };
+    const f = (a: number, b: number) => { let r = BigInt(1); for (let i = a; i <= b; i++) r *= BigInt(i); return r; };
+    const g = (x: bigint) => x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    const arr = f(N - K + 1, N), fk = f(1, K);
+    return { titre: `Combinaisons de ${K} parmi ${N}`, valeur: g(arr / fk), unite: 't', lignes: [['Arrangements (l\'ordre compte)', g(arr), 't'], [`Factorielle de ${K}`, g(fk), 't'], [`Factorielle de ${N}`, g(f(1, N)), 't']] };
+  },
+  'surface-toiture': v => {
+    const a = v.pente * Math.PI / 180, plan = (v.longueur + 2 * v.debord) * (v.largeur + 2 * v.debord), s = plan / Math.cos(a);
+    return { titre: 'Surface de couverture en m²', valeur: s, unite: 'n', lignes: [['Surface vue du dessus, débords compris', plan, 'n'], ['Coefficient de pente', 1 / Math.cos(a), 'n'], ['Avec 10 % de pertes', s * 1.1, 'n'], ['Longueur d\'un rampant en mètres', (v.largeur / 2 + v.debord) / Math.cos(a), 'n']] };
+  },
+  'nombre-parpaings': v => {
+    const net = Math.max(0, v.longueur * v.hauteur - v.ouvertures), j = v.joint / 1000, par = 1 / ((v.bloc_l / 100 + j) * (v.bloc_h / 100 + j)), x = net * par;
+    const haut = (z: number) => Math.ceil(z - 1e-9);
+    return { titre: 'Nombre de blocs', valeur: haut(x), unite: 'n', lignes: [['Surface à monter en m²', net, 'n'], ['Blocs par m²', par, 'n'], ['Avec 5 % de casse', haut(x * 1.05), 'n'], ['Nombre de rangs', haut(v.hauteur / (v.bloc_h / 100 + j)), 'n']] };
+  },
+  'van-investissement': v => {
+    const F = [v.f1, v.f2, v.f3, v.f4, v.f5], r = v.taux / 100;
+    const van = (t: number) => F.reduce((s, x, i) => s + x / Math.pow(1 + t, i + 1), -v.investissement);
+    let tri: number | string = 'Non défini';
+    if (v.investissement > 0 && van(-0.99) * van(10) < 0) { let a = -0.99, b = 10; for (let i = 0; i < 200; i++) { const m = (a + b) / 2; if (van(a) * van(m) <= 0) b = m; else a = m; } tri = (a + b) / 2 * 100; }
+    let cum = 0, retour: number | string = 'Non récupéré en 5 ans';
+    for (let i = 0; i < 5; i++) { if (F[i] > 0 && cum + F[i] >= v.investissement) { retour = i + (v.investissement - cum) / F[i]; break; } cum += F[i]; }
+    return { titre: 'Valeur actuelle nette', valeur: van(r), unite: 'm', lignes: [['Taux de rentabilité interne', tri, typeof tri === 'number' ? 'p' : 't'], ['Délai de récupération en années', retour, typeof retour === 'number' ? 'n' : 't'], ['Total des flux reçus', F.reduce((s, x) => s + x, 0), 'm']] };
+  },
+  'proportions-recette': v => {
+    const k = v.prevu > 0 ? v.voulu / v.prevu : 0;
+    return { titre: 'Quantité à prévoir', valeur: v.quantite * k, unite: 'n', lignes: [['Coefficient multiplicateur', k, 'n'], ['Quantité par personne', v.prevu > 0 ? v.quantite / v.prevu : 0, 'n']] };
   }
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];
