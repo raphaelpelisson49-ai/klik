@@ -287,6 +287,28 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
   'volume-piscine': v => { const s = v.forme === 'ronde' ? Math.PI * v.longueur * v.longueur / 4 : v.longueur * v.largeur, x = s * (v.mini + v.maxi) / 2; return { titre: 'Volume en mètres cubes', valeur: x, unite: 'n', lignes: [['Volume en litres', x * 1000, 'n'], ["Surface de l'eau (m²)", s, 'n'], ['Coût du remplissage', x * v.prix, 'm']] }; },
   'volume-terreau': v => { const x = v.longueur * v.largeur * v.hauteur / 1000 * v.nombre; return { titre: 'Terreau nécessaire en litres', valeur: x, unite: 'n', lignes: [['Sacs à acheter', v.sac ? Math.ceil(x / v.sac - 1e-9) : 0, 'n'], ['Litres par bac', v.nombre ? x / v.nombre : 0, 'n']] }; },
   'poids-fichier-video': v => { const x = v.debit * v.minutes * 60 / 8; return { titre: 'Poids du fichier en Go', valeur: x / 1000, unite: 'n', lignes: [['Poids en Mo', x, 'n'], ['Minutes de vidéo par 100 Go', v.debit ? 100000 / (v.debit * 60 / 8) : 0, 'n']] }; },
-  'duree-discours': v => ({ titre: 'Durée en minutes', valeur: v.debit ? v.mots / v.debit : null, unite: 'n', lignes: [['Durée en secondes', v.debit ? v.mots / v.debit * 60 : 0, 'n'], ['Mots pour une minute', v.debit, 'n']] })
+  'duree-discours': v => ({ titre: 'Durée en minutes', valeur: v.debit ? v.mots / v.debit : null, unite: 'n', lignes: [['Durée en secondes', v.debit ? v.mots / v.debit * 60 : 0, 'n'], ['Mots pour une minute', v.debit, 'n']] }),
+  // Lot automatique du 13 décembre 2026 : F23575, A14686, F32963, F21746, F23267
+  'impot-societes-france': v => {
+    const reduit = v.eligible === 'oui' ? Math.min(v.benefice, 42500) : 0, is = reduit * .15 + (v.benefice - reduit) * .25;
+    return { titre: 'Impôt sur les sociétés', valeur: is, unite: 'm', lignes: [['Bénéfice après impôt', v.benefice - is, 'm'], ['Part du bénéfice taxée à 15 %', reduit, 'm'], ['Part du bénéfice taxée à 25 %', v.benefice - reduit, 'm'], ["Taux moyen d'imposition", v.benefice ? is / v.benefice * 100 : 0, 'p']] };
+  },
+  'frais-kilometriques-france': v => {
+    const [a, b, c, d] = ({ '3': [.529, .316, 1065, .37], '4': [.606, .34, 1330, .407], '5': [.636, .357, 1395, .427], '6': [.665, .374, 1457, .447], '7': [.697, .394, 1515, .47] } as Record<string, number[]>)[v.cv];
+    const base = v.km <= 5000 ? v.km * a : v.km <= 20000 ? v.km * b + c : v.km * d, total = base * (v.electrique === 'oui' ? 1.2 : 1);
+    return { titre: 'Frais kilométriques', valeur: total, unite: 'm', lignes: [['Montant moyen par kilomètre', v.km ? total / v.km : 0, 'm'], ['Dont majoration véhicule électrique', total - base, 'm']] };
+  },
+  'dividendes-nets-france': v => {
+    const pfu = v.brut * .314, sociaux = v.brut * .186, bareme = sociaux + v.brut * .6 * Number(v.tranche) / 100;
+    return { titre: 'Dividendes nets avec le prélèvement unique', valeur: v.brut - pfu, unite: 'm', lignes: [['Prélèvement forfaitaire unique (31,4 %)', pfu, 'm'], ['Dont prélèvements sociaux (18,6 %)', sociaux, 'm'], ["Dividendes nets avec l'option pour le barème", v.brut - bareme, 'm'], ["Gain avec le barème (négatif : perte)", pfu - bareme, 'm']] };
+  },
+  'franchise-tva-france': v => {
+    const [seuil, majore] = v.activite === 'vente' ? [85000, 93500] : [37500, 41250], annuel = v.ca * 365 / v.jours;
+    return { titre: "Chiffre d'affaires ramené à l'année", valeur: annuel, unite: 'm', lignes: [['Seuil de base', seuil, 'm'], ['Marge sous le seuil de base (négatif : dépassé)', seuil - annuel, 'm'], ['Seuil majoré', majore, 'm'], ['Encore facturable avant le seuil majoré (négatif : dépassé)', majore - v.ca, 'm']] };
+  },
+  'micro-entreprise-ou-reel-france': v => {
+    const abattement = Math.min(v.ca, Math.max(305, v.ca * Number(v.activite) / 100)), micro = v.ca - abattement, reel = v.ca - v.charges;
+    return { titre: 'Bénéfice imposable en micro-entreprise', valeur: micro, unite: 'm', lignes: [['Abattement forfaitaire', abattement, 'm'], ['Bénéfice imposable au réel (négatif : déficit)', reel, 'm'], ["Base imposable en moins au réel (négatif : en plus)", micro - reel, 'm'], ['Charges à partir desquelles le réel réduit la base', abattement, 'm']] };
+  }
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];
