@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/seo";
 import { LOCALES } from "@/i18n/locales";
+import { catalogue } from "@/calculateurs/catalogue";
 import { slugFor, type Route } from "@/i18n/routes";
 
 const CONTENT_ROUTES: Route[] = ["a-propos", "guide-appels-manques", "guide-avis-google", "agence-marketing-ia-angers", "guide-relance-devis", "services"];
@@ -22,6 +23,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
         alternates: { languages },
       });
     }
+  }
+
+  // Solo en francés: sin versiones en otros idiomas, sin hreflang.
+  for (const path of ["", ...Object.keys(catalogue).map((s) => `/${s}`)]) {
+    entries.push({ url: `${SITE_URL}/fr/calculateurs${path}`, changeFrequency: "monthly", priority: path ? 0.7 : 0.8 });
   }
 
   return entries;
