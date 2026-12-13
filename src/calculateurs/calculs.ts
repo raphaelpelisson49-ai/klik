@@ -1,10 +1,48 @@
 // Calculs purs, testés par fabrique/tester.mjs (Node) et utilisés tels quels dans le navigateur.
 // Retour : { titre, valeur, unite, lignes:[[libellé, valeur, unité]], phrase? }   unités : m = monnaie, p = %, n = nombre
-export type Unite = "m" | "p" | "n";
-export type Resultat = { titre: string; valeur: number | null; unite: Unite; lignes: [string, number, Unite][] };
+// d = date (jours depuis 1970), hm = minutes affichées en heures, ms = secondes affichées en minutes, t = texte
+export type Unite = "m" | "p" | "n" | "d" | "hm" | "ms" | "t";
+export type Resultat = { titre: string; valeur: number | string | null; unite: Unite; lignes: [string, number | string, Unite][] };
 // Les champs numériques arrivent en number, les listes en string : voir src/calculateurs/catalogue.ts
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Valeurs = Record<string, any>;
+
+type Saisie = { d: number | string; u?: string; o?: unknown };
+const iso = (j: number) => new Date(j * 864e5).toISOString().slice(0, 10);
+export const enJour = (s: string) => Date.parse(s + "T00:00:00Z") / 864e5;
+/** Valeur affichée au départ. « auj » est la date du visiteur, « auj+30 » la même plus 30 jours. */
+export const depart = (c: Saisie, auj: string): string => {
+  const x = String(c.d);
+  if (c.u !== "date" || !x.startsWith("auj")) return x;
+  return auj ? iso(enJour(auj) + Number(x.slice(3) || 0)) : "";
+};
+/** Texte saisi vers la valeur attendue par le calcul. */
+export const lire = (c: Saisie, brut: string): unknown => {
+  if (c.o || c.u === "texte") return brut;
+  if (c.u === "date") return enJour(brut);
+  if (c.u === "heure") return Number(brut.slice(0, 2)) * 60 + Number(brut.slice(3, 5));
+  if (c.u === "liste") return brut.replace(/,\s+/g, " ").trim().split(/[;\s]+/).filter(Boolean).map((x) => Number(x.replace(",", ".")));
+  return Number(brut);
+};
+const pgcd = (a: number, b: number): number => (b ? pgcd(b, a % b) : Math.abs(a));
+const fr = (x: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 4 }).format(x);
+const JOURS = ["jeudi", "vendredi", "samedi", "dimanche", "lundi", "mardi", "mercredi"];
+const jourSemaine = (j: number) => JOURS[((j % 7) + 7) % 7];
+const partsDate = (j: number) => { const x = new Date(j * 864e5); return [x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate()]; };
+/** Jours fériés légaux en France, cas général (Service-Public F2405). */
+export const feriesFrance = (an: number) => {
+  const a = an % 19, b = Math.floor(an / 100), c = an % 100, h = (19 * a + b - (b >> 2) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * (c >> 2) - h - (c % 4)) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), k = h + l - 7 * m + 114;
+  const paques = Date.UTC(an, Math.floor(k / 31) - 1, (k % 31) + 1) / 864e5;
+  return [...["01-01", "05-01", "05-08", "07-14", "08-15", "11-01", "11-11", "12-25"].map((x) => enJour(`${an}-${x}`)), paques + 1, paques + 39, paques + 50];
+};
+const ageExact = (n: number, j: number) => {
+  const [a, m, q] = partsDate(n), [A, M, Q] = partsDate(j);
+  let mois = (A - a) * 12 + M - m; if (Q < q) mois--;
+  const ref = new Date(Date.UTC(a, m + mois, 1)), fin = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() + 1, 0)).getUTCDate();
+  return { ans: Math.floor(mois / 12), mois: mois % 12, jours: j - Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth(), Math.min(q, fin)) / 864e5 };
+};
+const tranches = (x: number, t: [number, number][]) => { let bas = 0, r = 0; for (const [haut, taux] of t) { if (x > bas) r += (Math.min(x, haut) - bas) * taux / 100; bas = haut; } return r; };
 
 export const calculs: Record<string, (v: Valeurs) => Resultat> = {
   'interets-composes': v => {
@@ -309,6 +347,224 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
   'micro-entreprise-ou-reel-france': v => {
     const abattement = Math.min(v.ca, Math.max(305, v.ca * Number(v.activite) / 100)), micro = v.ca - abattement, reel = v.ca - v.charges;
     return { titre: 'Bénéfice imposable en micro-entreprise', valeur: micro, unite: 'm', lignes: [['Abattement forfaitaire', abattement, 'm'], ['Bénéfice imposable au réel (négatif : déficit)', reel, 'm'], ["Base imposable en moins au réel (négatif : en plus)", micro - reel, 'm'], ['Charges à partir desquelles le réel réduit la base', abattement, 'm']] };
+  },
+  'excedent-brut-exploitation': v => {
+    const va = v.ca - v.achats - v.externes, x = va + v.subventions - v.taxes - v.personnel;
+    return { titre: "Excédent brut d'exploitation", valeur: x, unite: 'm', lignes: [['Valeur ajoutée', va, 'm'], ["EBE en part du chiffre d'affaires", v.ca ? x / v.ca * 100 : 0, 'p']] };
+  },
+  'fonds-de-roulement': v => {
+    const x = v.capitaux + v.dettes - v.immobilisations;
+    return { titre: 'Fonds de roulement', valeur: x, unite: 'm', lignes: [['Capitaux permanents', v.capitaux + v.dettes, 'm'], ['Trésorerie nette, après le besoin (négatif : découvert)', x - v.bfr, 'm']] };
+  },
+  'capacite-autofinancement': v => {
+    const x = v.resultat + v.dotations - v.reprises + v.vnc - v.cessions;
+    return { titre: "Capacité d'autofinancement", valeur: x, unite: 'm', lignes: [['Après dividendes : autofinancement', x - v.dividendes, 'm'], ['Années pour rembourser les dettes', x > 0 ? v.dettes / x : 0, 'n']] };
+  },
+  'echeance-facture': v => {
+    const fin = (j: number) => { const [a, m] = partsDate(j); return Date.UTC(a, m + 1, 0) / 864e5; }, j = Math.round(v.jours);
+    const x = v.mode === 'net' ? v.date + j : v.mode === 'apres' ? fin(v.date + j) : fin(v.date) + j;
+    return { titre: "Date d'échéance", valeur: x, unite: 'd', lignes: [['Jours entre la facture et le paiement', x - v.date, 'n']] };
+  },
+  'salaire-brut-net-france': v => {
+    const b = v.brut, P = 4005, csg = b * 0.9825, t1 = Math.min(b, P), t2 = Math.max(0, b - P);
+    const ret = b * 0.004 + t1 * 0.069, comp = t1 * 0.0401 + t2 * 0.0972 + (t2 > 0 ? b * 0.0014 : 0), apec = v.statut === 'cadre' ? b * 0.00024 : 0;
+    const net = b - ret - comp - csg * 0.097 - apec;
+    return { titre: 'Salaire net avant impôt', valeur: net, unite: 'm', lignes: [['Retraite de base', ret, 'm'], ['Retraite complémentaire', comp, 'm'], ['CSG et CRDS', csg * 0.097, 'm'], ['Part du brut retenue', (b - net) / b * 100, 'p'], ['Net imposable', net + csg * 0.029, 'm'], ['Net avant impôt sur 12 mois', net * 12, 'm']] };
+  },
+  'calcul-heures-travail': v => {
+    const d = Math.max(0, ((v.fin - v.debut + 1440) % 1440) - v.pause);
+    return { titre: 'Temps de travail par jour', valeur: d, unite: 'hm', lignes: [['Total sur la période', d * v.jours, 'hm'], ['Total en heures décimales', d * v.jours / 60, 'n'], ['Brut correspondant', d * v.jours / 60 * v.taux, 'm']] };
+  },
+  'heures-minutes-decimales': v => {
+    const m = v.sens === 'decimal' ? v.heures * 60 : v.heures * 60 + v.minutes;
+    return v.sens === 'decimal' ? { titre: 'En heures et minutes', valeur: m, unite: 'hm', lignes: [['Total en minutes', m, 'n']] } : { titre: 'En heures décimales', valeur: m / 60, unite: 'n', lignes: [['Total en minutes', m, 'n'], ['Soit', m, 'hm']] };
+  },
+  'jours-fractionnement-france': v => {
+    const hors = Math.max(0, Math.min(24, v.acquis) - v.pris), x = v.pris < 12 || hors < 3 ? 0 : hors < 6 ? 1 : 2;
+    return { titre: 'Jours de congé supplémentaires', valeur: x, unite: 'n', lignes: [['Jours du congé principal pris hors période', hors, 'n'], ['Jours manquants pour en obtenir deux', Math.max(0, 6 - hors), 'n']] };
+  },
+  'conge-maternite-france': v => {
+    const [a, b] = ({ un: [6, 10], trois: [8, 18], jumeaux: [12, 22], triples: [24, 22] } as Record<string, number[]>)[v.cas];
+    return { titre: 'Début du congé', valeur: v.date - a * 7, unite: 'd', lignes: [['Dernier jour du congé', v.date + b * 7 - 1, 'd'], ["Semaines avant l'accouchement", a, 'n'], ["Semaines après l'accouchement", b, 'n'], ['Durée totale en semaines', a + b, 'n']] };
+  },
+  'revision-loyer-irl-france': v => {
+    const x = Math.round(v.loyer * v.nouveau / v.ancien * 100) / 100;
+    return { titre: 'Nouveau loyer', valeur: x, unite: 'm', lignes: [['Hausse par mois', x - v.loyer, 'm'], ['Hausse par an', (x - v.loyer) * 12, 'm'], ['Variation', (v.nouveau / v.ancien - 1) * 100, 'p']] };
+  },
+  'plus-value-immobiliere-france': v => {
+    const a = Math.floor(v.annees), achat = v.achat * (1 + (v.frais === 'forfait' ? 0.075 : 0) + (v.travaux === 'forfait' && a > 5 ? 0.15 : 0)), pv = Math.max(0, v.vente - achat);
+    const ir = a < 6 ? 0 : a < 22 ? 6 * (a - 5) : 100, ps = a < 6 ? 0 : a < 22 ? 1.65 * (a - 5) : a < 30 ? 28 + 9 * (a - 22) : 100;
+    const bi = pv * (1 - ir / 100), bs = pv * (1 - ps / 100);
+    return { titre: 'Impôt et prélèvements', valeur: bi * 0.19 + bs * 0.172, unite: 'm', lignes: [['Plus-value avant abattement', pv, 'm'], ["Abattement pour l'impôt", ir, 'p'], ['Impôt sur le revenu (19 %)', bi * 0.19, 'm'], ['Abattement pour les prélèvements sociaux', ps, 'p'], ['Prélèvements sociaux (17,2 %)', bs * 0.172, 'm'], ["Base de l'impôt (au-delà de 50 000 €, taxe en plus)", bi, 'm']] };
+  },
+  'droits-succession-france': v => {
+    const enfant = v.lien === 'direct', ab = enfant ? 100000 : 15932, base = Math.max(0, v.part - Math.max(0, ab - v.utilise));
+    const x = tranches(base, enfant ? [[8072, 5], [12109, 10], [15932, 15], [552324, 20], [902838, 30], [1805677, 40], [Infinity, 45]] : [[24430, 35], [Infinity, 45]]);
+    return { titre: 'Droits à payer', valeur: x, unite: 'm', lignes: [['Abattement restant', Math.max(0, ab - v.utilise), 'm'], ['Part taxable', base, 'm'], ['Part reçue après les droits', v.part - x, 'm'], ['Taux réel', v.part ? x / v.part * 100 : 0, 'p']] };
+  },
+  'usufruit-nue-propriete-france': v => {
+    const i = [21, 31, 41, 51, 61, 71, 81, 91].findIndex(x => v.age < x), u = i < 0 ? 10 : 90 - 10 * i;
+    return { titre: "Valeur de l'usufruit", valeur: v.valeur * u / 100, unite: 'm', lignes: [['Part en usufruit', u, 'p'], ['Valeur de la nue-propriété', v.valeur * (100 - u) / 100, 'm'], ['Part en nue-propriété', 100 - u, 'p']] };
+  },
+  'bonus-malus-assurance-france': v => {
+    let c = Math.round(v.coef * 100); const avant = c;
+    if (!v.total && !v.partiel) c = Math.max(50, Math.floor(c * 95 / 100));
+    for (let i = 0; i < Math.round(v.total); i++) c = Math.min(350, Math.floor(c * 125 / 100));
+    for (let i = 0; i < Math.round(v.partiel); i++) c = Math.min(350, Math.floor(c * 1125 / 1000));
+    let n = 0; for (let x = c; x > 50; n++) { x = Math.max(50, Math.floor(x * 95 / 100)); if (n === 1 && x > 100) x = 100; }
+    return { titre: 'Nouveau coefficient', valeur: c / 100, unite: 'n', lignes: [['Nouvelle prime', v.prime * c / 100, 'm'], ["Écart avec l'année précédente", v.prime * (c - avant) / 100, 'm'], ['Années sans accident avant le coefficient 0,50', n, 'n']] };
+  },
+  'jours-entre-deux-dates': v => {
+    const a = Math.min(v.debut, v.fin), b = Math.max(v.debut, v.fin), x = b - a, g = ageExact(a, b);
+    return { titre: "Jours d'écart", valeur: x, unite: 'n', lignes: [['En comptant le premier et le dernier jour', x + 1, 'n'], ['Soit', `${Math.floor(x / 7)} sem. et ${x % 7} j`, 't'], ['En années, mois et jours', `${g.ans} an${g.ans > 1 ? 's' : ''}, ${g.mois} mois, ${g.jours} j`, 't'], ['Premier jour', jourSemaine(a), 't'], ['Dernier jour', jourSemaine(b), 't']] };
+  },
+  'ajouter-jours-date': v => {
+    const s = v.sens === 'moins' ? -1 : 1, q = Math.round(v.nombre); let x = v.date;
+    if (v.unite === 'mois') { const [a, m, j] = partsDate(v.date), t = new Date(Date.UTC(a, m + s * q, 1)), f = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); x = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(j, f)) / 864e5; }
+    else x += s * q * (v.unite === 'semaines' ? 7 : 1);
+    return { titre: 'Date obtenue', valeur: x, unite: 'd', lignes: [["Jours d'écart", Math.abs(x - v.date), 'n'], ['Jour de la semaine de départ', jourSemaine(v.date), 't']] };
+  },
+  'jours-ouvres-france': v => {
+    const a = Math.min(v.debut, v.fin), b = Math.max(v.debut, v.fin); let ouvres = 0, ouvrables = 0, feries = 0;
+    if (b - a > 36600) return { titre: 'Choisissez une période de moins de cent ans', valeur: null, unite: 'n', lignes: [] };
+    const annees: Record<number, number[]> = {};
+    for (let j = a; j <= b; j++) {
+      const an = partsDate(j)[0], d = jourSemaine(j), f = (annees[an] ??= feriesFrance(an)).includes(j);
+      if (f) feries++; else if (d !== 'dimanche') { ouvrables++; if (d !== 'samedi') ouvres++; }
+    }
+    return { titre: 'Jours ouvrés', valeur: ouvres, unite: 'n', lignes: [['Jours ouvrables (samedi compris)', ouvrables, 'n'], ['Jours fériés dans la période', feries, 'n'], ['Jours calendaires', b - a + 1, 'n'], ['Heures à 7 h par jour', ouvres * 7, 'n']] };
+  },
+  'calcul-age': v => {
+    if (v.date < v.naissance) return { titre: 'Âge', valeur: null, unite: 't', lignes: [] };
+    const g = ageExact(v.naissance, v.date), [, m, q] = partsDate(v.naissance), an = partsDate(v.date)[0];
+    let p = Date.UTC(an, m, q) / 864e5; if (p <= v.date) p = Date.UTC(an + 1, m, q) / 864e5;
+    return { titre: 'Âge', valeur: `${g.ans} ans`, unite: 't', lignes: [['Âge exact', `${g.ans} ans, ${g.mois} mois, ${g.jours} j`, 't'], ['Jours vécus', v.date - v.naissance, 'n'], ['Jour de naissance', jourSemaine(v.naissance), 't'], ["Jours avant l'anniversaire", p - v.date, 'n']] };
+  },
+  'numero-semaine': v => {
+    const s = (j: number) => { const t = j + 3 - (((j + 3) % 7) + 7) % 7, an = partsDate(t)[0]; return [Math.floor((t - Date.UTC(an, 0, 1) / 864e5) / 7) + 1, an]; };
+    const [x, an] = s(v.date), lundi = v.date - (((v.date + 3) % 7) + 7) % 7;
+    return { titre: 'Numéro de semaine', valeur: x, unite: 'n', lignes: [['Année de cette semaine', String(an), 't'], ['Lundi', lundi, 'd'], ['Dimanche', lundi + 6, 'd'], ["Semaines dans l'année", s(Date.UTC(an, 11, 28) / 864e5)[0], 'n']] };
+  },
+  'heure-de-coucher': v => {
+    const h = (n: number) => (v.reveil - n * v.cycle - v.endormir + 2880) % 1440;
+    return { titre: 'Se coucher pour 5 cycles', valeur: h(5), unite: 'hm', lignes: [['Pour 6 cycles', h(6), 'hm'], ['Pour 4 cycles', h(4), 'hm'], ['Sommeil avec 5 cycles', 5 * v.cycle, 'hm']] };
+  },
+  'imc': v => {
+    const t = (v.taille / 100) ** 2, x = v.poids / t;
+    return { titre: 'Indice de masse corporelle', valeur: x, unite: 'n', lignes: [["Repère de l'OMS (adulte)", x >= 30 ? 'Obésité' : x >= 25 ? 'Surpoids' : 'Sous le seuil de surpoids', 't'], ['Poids en kg pour un IMC de 25', 25 * t, 'n'], ['Poids en kg pour un IMC de 30', 30 * t, 'n']] };
+  },
+  'calories-par-jour': v => {
+    const b = 10 * v.poids + 6.25 * v.taille - 5 * v.age + (v.sexe === 'homme' ? 5 : -161), x = b * Number(v.activite);
+    return { titre: 'Calories par jour', valeur: Math.round(x), unite: 'n', lignes: [['Métabolisme de base en kcal', Math.round(b), 'n'], ["Part de l'activité en kcal", Math.round(x - b), 'n'], ['En kilojoules', Math.round(x * 4.184), 'n']] };
+  },
+  'date-accouchement': v => ({ titre: 'Date présumée en France (41 SA)', valeur: v.regles + 287, unite: 'd', lignes: [['Repère de 40 semaines, utilisé au Québec', v.regles + 280, 'd'], ['Échographie de datation : à partir du', v.regles + 77, 'd'], ["Échographie de datation : jusqu'au", v.regles + 97, 'd']] }),
+  'semaines-grossesse': v => {
+    const j = v.date - v.regles; if (j < 0 || j > 310) return { titre: "Semaines d'aménorrhée", valeur: null, unite: 't', lignes: [] };
+    return { titre: "Semaines d'aménorrhée", valeur: `${Math.floor(j / 7)} SA + ${j % 7} j`, unite: 't', lignes: [['Semaines de grossesse', j < 14 ? '—' : `${Math.floor((j - 14) / 7)} SG + ${(j - 14) % 7} j`, 't'], ['Date présumée en France (41 SA)', v.regles + 287, 'd'], ['Jours avant cette date', v.regles + 287 - v.date, 'n']] };
+  },
+  'frequence-cardiaque-maximale': v => {
+    const m = 220 - v.age, z = (p: number) => Math.round(v.repos + (m - v.repos) * p);
+    return { titre: 'Fréquence maximale estimée', valeur: m, unite: 'n', lignes: [['Endurance, de 60 à 70 %', `${z(.6)} à ${z(.7)}`, 't'], ['Rythme soutenu, de 70 à 80 %', `${z(.7)} à ${z(.8)}`, 't'], ['Effort intense, de 80 à 90 %', `${z(.8)} à ${z(.9)}`, 't']] };
+  },
+  'calcul-vma': v => {
+    const x = v.test === 'six' ? v.distance / 100 : (v.distance - 504.9) / 44.73 / 3.5, a = (p: number) => 3600 / (x * p);
+    return { titre: 'VMA estimée en km/h', valeur: x, unite: 'n', lignes: [['Allure au km à 100 %', a(1), 'ms'], ['Allure au km à 85 %', a(.85), 'ms'], ['Allure au km à 70 %', a(.7), 'ms'], ['Distance en 30 s à 100 % (mètres)', x * 1000 / 120, 'n']] };
+  },
+  'temps-course-prevu': v => {
+    const t = v.heures * 3600 + v.minutes * 60 + v.secondes, x = t * Math.pow(v.vise / v.couru, 1.06);
+    return { titre: 'Temps prévu', valeur: x, unite: 'ms', lignes: [['Allure prévue au km', x / v.vise, 'ms'], ['Allure de la course de référence', t / v.couru, 'ms'], ['Vitesse prévue en km/h', t ? v.vise / x * 3600 : 0, 'n']] };
+  },
+  'convertir-allure-vitesse': v => {
+    const s = v.sens === 'vitesse' ? 3600 / v.vitesse : v.minutes * 60 + v.secondes, k = 3600 / s;
+    return { titre: v.sens === 'vitesse' ? 'Allure au kilomètre' : 'Vitesse en km/h', valeur: v.sens === 'vitesse' ? s : k, unite: v.sens === 'vitesse' ? 'ms' : 'n', lignes: [['Temps sur 5 km', s * 5, 'ms'], ['Temps sur 10 km', s * 10, 'ms'], ['Temps sur semi-marathon', s * 21.0975, 'ms'], ['Temps sur marathon', s * 42.195, 'ms']] };
+  },
+  'surface-m2': v => {
+    const x = v.forme === 'triangle' ? v.a * v.b / 2 : v.forme === 'rond' ? Math.PI * v.a ** 2 / 4 : v.forme === 'trapeze' ? (v.a + v.b) / 2 * v.c : v.a * v.b;
+    return { titre: 'Surface en m²', valeur: x * v.nombre, unite: 'n', lignes: [['Surface d\'une pièce', x, 'n'], ['Avec 10 % de marge', x * v.nombre * 1.1, 'n'], ['Prix total', x * v.nombre * v.prix, 'm']] };
+  },
+  'volume-cylindre': v => {
+    const r = v.diametre / 2, x = Math.PI * r * r * v.hauteur;
+    return { titre: 'Volume en litres', valeur: x / 1000, unite: 'n', lignes: [['En cm³', x, 'n'], ['En m³', x / 1e6, 'n'], ['Surface du fond en cm²', Math.PI * r * r, 'n'], ['Surface du côté en cm²', Math.PI * v.diametre * v.hauteur, 'n']] };
+  },
+  'volume-m3': v => {
+    const k = ({ m: 1, cm: 1e-6, mm: 1e-9 } as Record<string, number>)[v.unite], x = v.longueur * v.largeur * v.hauteur * k * v.nombre;
+    return { titre: 'Volume en m³', valeur: x, unite: 'n', lignes: [['En litres', x * 1000, 'n'], ['Poids en kg selon la densité', x * 1000 * v.densite, 'n']] };
+  },
+  'perimetre-aire-cercle': v => {
+    const r = v.connu === 'rayon' ? v.mesure : v.connu === 'diametre' ? v.mesure / 2 : v.connu === 'tour' ? v.mesure / 2 / Math.PI : Math.sqrt(v.mesure / Math.PI);
+    return { titre: 'Périmètre', valeur: 2 * Math.PI * r, unite: 'n', lignes: [['Aire', Math.PI * r * r, 'n'], ['Rayon', r, 'n'], ['Diamètre', 2 * r, 'n']] };
+  },
+  'theoreme-pythagore': v => {
+    const hyp = v.cherche === 'hypotenuse', x = hyp ? Math.hypot(v.a, v.b) : v.b > v.a ? Math.sqrt(v.b ** 2 - v.a ** 2) : null;
+    if (x === null) return { titre: "L'hypoténuse doit être le plus grand côté", valeur: null, unite: 'n', lignes: [] };
+    const autre = hyp ? v.b : x;
+    return { titre: hyp ? 'Hypoténuse' : 'Côté manquant', valeur: x, unite: 'n', lignes: [['Aire du triangle', v.a * autre / 2, 'n'], ['Périmètre', hyp ? v.a + v.b + x : v.a + v.b + x, 'n'], ['Angle entre le côté A et l\'hypoténuse, en degrés', Math.atan2(autre, v.a) * 180 / Math.PI, 'n']] };
+  },
+  'calcul-fractions': v => {
+    const [a, b, c, d] = [v.a, v.b, v.c, v.d].map(Math.round), [n0, d0] = v.op === 'plus' ? [a * d + c * b, b * d] : v.op === 'moins' ? [a * d - c * b, b * d] : v.op === 'fois' ? [a * c, b * d] : [a * d, b * c];
+    if (!d0) return { titre: 'Division par zéro impossible', valeur: null, unite: 't', lignes: [] };
+    const g = (pgcd(n0, d0) || 1) * Math.sign(d0), N = n0 / g, D = d0 / g;
+    return { titre: 'Résultat simplifié', valeur: D === 1 ? `${N}` : `${N}/${D}`, unite: 't', lignes: [['En décimal', fr(N / D), 't'], ['En pourcentage', N / D * 100, 'p'], ['Avant simplification', `${n0}/${d0}`, 't']] };
+  },
+  'moyenne-mediane-ecart-type': v => {
+    const l = [...(v.valeurs as number[])].sort((a, b) => a - b), N = l.length, m = l.reduce((a, b) => a + b, 0) / N, q = l.reduce((a, b) => a + (b - m) ** 2, 0);
+    const med = N % 2 ? l[(N - 1) / 2] : (l[N / 2 - 1] + l[N / 2]) / 2;
+    return { titre: 'Moyenne', valeur: m, unite: 'n', lignes: [['Médiane', med, 'n'], ['Écart-type (population entière)', Math.sqrt(q / N), 'n'], ['Écart-type (échantillon)', N > 1 ? Math.sqrt(q / (N - 1)) : 0, 'n'], ['Premier quartile', l[Math.ceil(N / 4) - 1], 'n'], ['Troisième quartile', l[Math.ceil(3 * N / 4) - 1], 'n'], ['Nombre de valeurs', N, 'n'], ['Somme', m * N, 'n']] };
+  },
+  'equation-second-degre': v => {
+    if (!v.a) return { titre: 'A doit être différent de zéro', valeur: null, unite: 't', lignes: [] };
+    const D = v.b * v.b - 4 * v.a * v.c, s = -v.b / (2 * v.a) + 0, r = Math.sqrt(Math.abs(D)) / (2 * Math.abs(v.a)), sommet: [string, number, Unite][] = [['Discriminant', D, 'n'], ['Abscisse du sommet', s, 'n'], ['Ordonnée du sommet', -D / (4 * v.a) + 0, 'n']];
+    return { titre: D > 0 ? 'Deux solutions' : D === 0 ? 'Une solution' : 'Deux solutions complexes', valeur: D > 0 ? `${fr(s - r)} et ${fr(s + r)}` : D === 0 ? fr(s) : `${fr(s)} ± ${fr(r)} i`, unite: 't', lignes: sommet };
+  },
+  'pgcd-ppcm': v => {
+    const a = Math.round(v.a), b = Math.round(v.b), g = pgcd(a, b);
+    return { titre: 'PGCD', valeur: g, unite: 'n', lignes: [['PPCM', a * b / g, 'n'], ['Fraction A/B simplifiée', `${a / g}/${b / g}`, 't'], ['Premiers entre eux', g === 1 ? 'Oui' : 'Non', 't']] };
+  },
+  'convertir-binaire-hexadecimal': v => {
+    const b = Number(v.base), t = String(v.nombre).trim().toLowerCase(), ok = { 2: /^[01]{1,52}$/, 8: /^[0-7]{1,17}$/, 10: /^\d{1,15}$/, 16: /^[0-9a-f]{1,13}$/ }[b as 2]!.test(t);
+    if (!ok) return { titre: 'Ce nombre ne correspond pas à la base choisie', valeur: null, unite: 't', lignes: [] };
+    const x = parseInt(t, b); return { titre: 'En décimal', valeur: String(x), unite: 't', lignes: [['En binaire', x.toString(2), 't'], ['En hexadécimal', x.toString(16).toUpperCase(), 't'], ['En octal', x.toString(8), 't'], ['Nombre de bits', x.toString(2).length, 'n']] };
+  },
+  'compteur-mots-caracteres': v => {
+    const t = String(v.texte), m = t.match(/[\p{L}\p{N}]+(?:[-.,][\p{L}\p{N}]+)*/gu)?.length ?? 0, c = [...t].length;
+    return { titre: 'Mots', valeur: m, unite: 'n', lignes: [['Caractères, espaces compris', c, 'n'], ['Caractères, sans les espaces', [...t.replace(/\s/g, '')].length, 'n'], ['Phrases', t.split(/[.!?…]+(?:\s|$)/).filter(x => x.trim()).length, 'n'], ['Temps de lecture à 230 mots par minute', m / 230 * 60, 'ms']] };
+  },
+  'franc-cfa-euro': v => {
+    const e = v.sens === 'cfa' ? v.montant / 655.957 : v.montant, recu = e * (1 - v.frais / 100);
+    return { titre: v.sens === 'cfa' ? 'En euros' : 'En francs CFA', valeur: v.sens === 'cfa' ? `${fr(Math.round(e * 100) / 100)} €` : `${fr(Math.round(e * 655.957))} F CFA`, unite: 't', lignes: [['Après les frais, en euros', `${fr(Math.round(recu * 100) / 100)} €`, 't'], ['Après les frais, en francs CFA', `${fr(Math.round(recu * 655.957))} F CFA`, 't']] };
+  },
+  'franc-francais-euro': v => {
+    const F = 6.55957, e = v.sens === 'euro' ? v.montant : v.sens === 'ancien' ? v.montant / 100 / F : v.montant / F, p = (x: number, u: string) => `${fr(Math.round(x * 100) / 100)} ${u}`;
+    return { titre: v.sens === 'euro' ? 'En francs' : 'En euros', valeur: v.sens === 'euro' ? p(e * F, 'F') : p(e, '€'), unite: 't', lignes: [['En francs', p(e * F, 'F'), 't'], ['En anciens francs', p(e * F * 100, 'AF'), 't'], ['En euros', p(e, '€'), 't']] };
+  },
+  'convertir-cm-pouces': v => {
+    const c = v.sens === 'cm' ? v.mesure : v.sens === 'pouces' ? v.mesure * 2.54 : v.mesure * 30.48, p = c / 2.54, pi = Math.floor(Math.round(p * 100) / 1200);
+    return { titre: v.sens === 'cm' ? 'En pouces' : 'En centimètres', valeur: v.sens === 'cm' ? p : c, unite: 'n', lignes: [['En pieds et pouces', `${pi} pi ${fr(Math.round((p - pi * 12) * 100) / 100)} po`, 't'], ['En centimètres', c, 'n'], ['En mètres', c / 100, 'n']] };
+  },
+  'resistance-code-couleur': v => {
+    const x = (Number(v.a) * 10 + Number(v.b)) * Math.pow(10, Number(v.m)), t = Number(v.t) / 100, f = (y: number) => y >= 1e6 ? `${fr(y / 1e6)} MΩ` : y >= 1e3 ? `${fr(y / 1e3)} kΩ` : `${fr(y)} Ω`;
+    return { titre: 'Résistance', valeur: f(x), unite: 't', lignes: [['Tolérance (plus ou moins)', t * 100, 'p'], ['Valeur minimale', f(x * (1 - t)), 't'], ['Valeur maximale', f(x * (1 + t)), 't']] };
+  },
+  'loi-ohm': v => {
+    const [U, I, R] = v.connu === 'ui' ? [v.a, v.b, v.a / v.b] : v.connu === 'ur' ? [v.a, v.a / v.b, v.b] : [v.a * v.b, v.a, v.b];
+    return { titre: 'Puissance en watts', valeur: U * I, unite: 'n', lignes: [['Tension en volts', U, 'n'], ['Intensité en ampères', I, 'n'], ['Résistance en ohms', R, 'n']] };
+  },
+  'joint-carrelage': v => {
+    const c = (v.longueur + v.largeur) * 10 / (v.longueur * v.largeur * 100) * v.epaisseur * v.joint * v.densite, x = c * v.surface * 1.1;
+    return { titre: 'Mortier de joint en kg', valeur: x, unite: 'n', lignes: [['Consommation en kg par m²', c, 'n'], ['Sacs à acheter', Math.ceil(x / v.sac - 1e-9), 'n']] };
+  },
+  'quantite-gravier': v => {
+    const m = v.longueur * v.largeur * v.epaisseur / 100, t = m * v.densite;
+    return { titre: 'Poids en tonnes', valeur: t, unite: 'n', lignes: [['Volume en m³', m, 'n'], ['Surface en m²', v.longueur * v.largeur, 'n'], ['Sacs de 25 kg', Math.ceil(t * 40 - 1e-9), 'n'], ['Prix total', t * v.prix, 'm']] };
+  },
+  'quantite-raclette': v => {
+    const p = v.adultes + v.enfants / 2;
+    return { titre: 'Fromage en grammes', valeur: p * v.fromage, unite: 'n', lignes: [['Charcuterie en grammes', p * v.charcuterie, 'n'], ['Pommes de terre en grammes', p * v.pommes, 'n'], ['Prix du fromage', p * v.fromage / 1000 * v.prix, 'm']] };
+  },
+  'taille-soutien-gorge': v => {
+    const d = Math.round(v.dessous / 5) * 5 + 15, e = v.poitrine - v.dessous, B = ['AA', 'A', 'B', 'C', 'D', 'E', 'F', 'G'], i = Math.round((e - 11) / 2);
+    if (i < 0 || i >= B.length) return { titre: 'Mesures hors du tableau courant', valeur: null, unite: 't', lignes: [] };
+    return { titre: 'Taille française indicative', valeur: `${d}${B[i]}`, unite: 't', lignes: [['Taille européenne (Allemagne, Suisse)', `${d - 15}${B[i]}`, 't'], ['Écart entre les deux mesures, en cm', e, 'n'], ['Taille voisine, dos plus large', i > 0 ? `${d + 5}${B[i - 1]}` : '—', 't'], ['Taille voisine, dos plus serré', i < B.length - 1 ? `${d - 5}${B[i + 1]}` : '—', 't']] };
   }
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];

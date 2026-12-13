@@ -21,6 +21,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/calculat
   return c ? metaCalculateur(`/${slug}`, c.titre, c.desc) : {};
 }
 
+const GENERAUX = ["Dates et durées", "Calculs rapides", "Maison et vie pratique", "Maths"];
 const H2 = "font-serif text-2xl font-semibold text-ivoire";
 const LIEN = "text-champagne underline decoration-champagne/40 underline-offset-4 hover:decoration-champagne";
 
@@ -29,6 +30,7 @@ export default async function CalculateurPage({ params }: PageProps<"/[locale]/c
   if (locale !== "fr" || !Object.hasOwn(catalogue, slug)) notFound();
   const c = catalogue[slug];
   const pro = c.theme === "Entreprise" || c.theme === "Impôts et taxes";
+  const sante = c.theme === "Santé et sport";
   const voisins = Object.entries(catalogue)
     .filter(([s]) => s !== slug)
     .sort(([, a], [, b]) => Number(b.theme === c.theme) - Number(a.theme === c.theme))
@@ -51,7 +53,7 @@ export default async function CalculateurPage({ params }: PageProps<"/[locale]/c
         name: c.titre,
         description: c.desc,
         url: `${URL_CALCULATEURS}/${slug}`,
-        applicationCategory: "FinanceApplication",
+        applicationCategory: sante ? "HealthApplication" : GENERAUX.includes(c.theme) ? "UtilitiesApplication" : "FinanceApplication",
         operatingSystem: "Web",
         inLanguage: "fr",
         isAccessibleForFree: true,
@@ -99,10 +101,10 @@ export default async function CalculateurPage({ params }: PageProps<"/[locale]/c
                 ))}
               </ul>
             ) : (
-              <p className="mt-3">Ce calcul repose sur une formule mathématique, sans donnée réglementaire.</p>
+              <p className="mt-3">{sante ? "Ce calcul repose sur une formule d'estimation courante. Le résultat réel varie d'une personne à l'autre." : "Ce calcul repose sur une formule mathématique, sans donnée réglementaire."}</p>
             )}
             <p className="mt-3 text-sm text-piedra">
-              {typo(`Dernière vérification : ${date}.`)} Résultat indicatif, qui ne remplace pas un conseil financier, fiscal ou juridique.
+              {typo(`Dernière vérification : ${date}.`)} Résultat indicatif, qui ne remplace pas {sante ? "un avis médical" : "un conseil financier, fiscal ou juridique"}.
             </p>
           </section>
           <section>
