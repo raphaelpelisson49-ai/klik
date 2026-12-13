@@ -299,6 +299,7 @@ const fr: Dictionary = {
     siteTitle: "klik",
     siteLinks: [
       { label: "Calculatrice", href: "/calculadora" },
+      { label: "Calculateurs gratuits", href: "/calculateurs" },
       { label: "Diagnostic", href: "/#diagnostico" },
       { label: "Notre histoire", href: "/#historia" },
       { label: "Comment on travaille", href: "/#proceso" },

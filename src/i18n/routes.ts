@@ -129,6 +129,8 @@ export function routeForSlug(locale: Locale, slug: string): Route | null {
 /** La misma página en otro idioma: "/fr/calculatrice" → "/en/calculator". */
 export function switchLocale(pathname: string, from: Locale, to: Locale): string {
   const slug = pathname.split("/")[2] ?? "";
+  // Los calculadores (/fr/calculateurs) solo existen en francés: en otro idioma, a la calculadora.
+  if (slug === "calculateurs" && to !== "fr") return `/${to}${slugFor(to, "calculadora")}`;
   const route = routeForSlug(from, slug) ?? (isRoute(slug) ? slug : null);
   if (route) return `/${to}${slugFor(to, route)}`;
   return `/${to}${pathname.replace(/^\/[a-z]{2}/, "")}`;
