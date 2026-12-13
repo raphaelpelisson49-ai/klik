@@ -44,6 +44,51 @@ const ageExact = (n: number, j: number) => {
 };
 const tranches = (x: number, t: [number, number][]) => { let bas = 0, r = 0; for (const [haut, taux] of t) { if (x > bas) r += (Math.min(x, haut) - bas) * taux / 100; bas = haut; } return r; };
 
+
+const sig = (x: number) => new Intl.NumberFormat("fr-FR", { maximumSignificantDigits: 7 }).format(x);
+type Table = Record<string, [string, number]>;
+/** Conversion exacte : chaque unité est exprimée dans l'unité de base (kg, m, L ou m²). */
+const convertir = (v: Valeurs, T: Table, cible?: string): Resultat => {
+  const base = v.valeur * T[v.de][1], vers = cible ?? v.vers;
+  return { titre: `En ${T[vers][0]}`, valeur: sig(base / T[vers][1]), unite: 't', lignes: Object.keys(T).filter(k => k !== vers).map(k => [T[k][0].charAt(0).toUpperCase() + T[k][0].slice(1), sig(base / T[k][1]), 't'] as [string, string, Unite]) };
+};
+const POIDS: Table = { g: ['grammes', 0.001], kg: ['kilogrammes', 1], t: ['tonnes', 1000], oz: ['onces', 0.028349523125], lb: ['livres', 0.45359237], st: ['stones', 6.35029318] };
+const LONGUEUR: Table = { mm: ['millimètres', 0.001], cm: ['centimètres', 0.01], m: ['mètres', 1], km: ['kilomètres', 1000], in: ['pouces', 0.0254], ft: ['pieds', 0.3048], yd: ['yards', 0.9144], mi: ['miles', 1609.344], nm: ['milles marins', 1852] };
+const VOLUME: Table = { ml: ['millilitres', 0.001], cl: ['centilitres', 0.01], l: ['litres', 1], tsp: ['cuillères à café US', 0.00492892159375], tbsp: ['cuillères à soupe US', 0.01478676478125], floz: ['onces liquides US', 0.0295735295625], cup: ['tasses US', 0.2365882365], tm: ['tasses métriques (250 mL)', 0.25], pt: ['pintes US', 0.473176473], gal: ['gallons US', 3.785411784], galuk: ['gallons impériaux', 4.54609] };
+const SURFACE: Table = { cm2: ['centimètres carrés', 0.0001], m2: ['mètres carrés', 1], a: ['ares', 100], ha: ['hectares', 10000], km2: ['kilomètres carrés', 1000000], ft2: ['pieds carrés', 0.09290304], yd2: ['yards carrés', 0.83612736], ac: ['acres', 4046.8564224] };
+const ROMAINS: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+const enRomain = (n: number) => ROMAINS.reduce((s, [v, r]) => { while (n >= v) { s += r; n -= v; } return s; }, '');
+const MOTS = ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize'];
+const DIZAINES = ['', '', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante'];
+const sous100 = (n: number, fin: boolean): string => {
+  if (n < 17) return MOTS[n];
+  if (n < 20) return 'dix-' + MOTS[n - 10];
+  if (n < 70) { const u = n % 10, t = DIZAINES[Math.floor(n / 10)]; return u === 0 ? t : u === 1 ? `${t} et un` : `${t}-${MOTS[u]}`; }
+  if (n < 80) return n === 71 ? 'soixante et onze' : 'soixante-' + sous100(n - 60, false);
+  return n === 80 ? (fin ? 'quatre-vingts' : 'quatre-vingt') : 'quatre-vingt-' + sous100(n - 80, false);
+};
+const sous1000 = (n: number, fin: boolean): string => {
+  const c = Math.floor(n / 100), r = n % 100, p: string[] = [];
+  if (c > 0) p.push(c === 1 ? 'cent' : MOTS[c] + ' cent' + (r === 0 && fin ? 's' : ''));
+  if (r > 0) p.push(sous100(r, fin));
+  return p.join(' ');
+};
+/** Entier de 0 à 999 999 999 en toutes lettres, orthographe traditionnelle (trait d'union sous cent). */
+const enLettres = (n: number): string => {
+  if (n === 0) return 'zéro';
+  const m = Math.floor(n / 1e6), k = Math.floor((n % 1e6) / 1000), r = n % 1000, p: string[] = [];
+  if (m > 0) p.push(sous1000(m, true) + ' million' + (m > 1 ? 's' : ''));
+  if (k > 0) p.push(k === 1 ? 'mille' : sous1000(k, false) + ' mille');
+  if (r > 0) p.push(sous1000(r, true));
+  return p.join(' ');
+};
+/** Dimanche de Pâques (calendrier grégorien), en jours depuis 1970 : méthode de Meeus, Jones et Butcher. */
+const paques = (an: number) => {
+  const a = an % 19, b = Math.floor(an / 100), c = an % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mois = Math.floor((h + l - 7 * m + 114) / 31), jour = ((h + l - 7 * m + 114) % 31) + 1;
+  return Date.UTC(an, mois - 1, jour) / 864e5;
+};
 export const calculs: Record<string, (v: Valeurs) => Resultat> = {
   'interets-composes': v => {
     const i = v.taux / 100 / 12, n = Math.round(v.annees * 12);
@@ -603,6 +648,40 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     let cum = 0, retour: number | string = 'Non récupéré en 5 ans';
     for (let i = 0; i < 5; i++) { if (F[i] > 0 && cum + F[i] >= v.investissement) { retour = i + (v.investissement - cum) / F[i]; break; } cum += F[i]; }
     return { titre: 'Valeur actuelle nette', valeur: van(r), unite: 'm', lignes: [['Taux de rentabilité interne', tri, typeof tri === 'number' ? 'p' : 't'], ['Délai de récupération en années', retour, typeof retour === 'number' ? 'n' : 't'], ['Total des flux reçus', F.reduce((s, x) => s + x, 0), 'm']] };
+  },
+  'convertir-poids': v => convertir(v, POIDS),
+  'convertir-distance': v => convertir(v, LONGUEUR),
+  'convertir-volume-cuisine': v => convertir(v, VOLUME),
+  'convertir-surface': v => convertir(v, SURFACE),
+  'chiffres-romains': v => {
+    if (v.sens === 'romain') {
+      const n = Math.round(v.saisie);
+      if (!Number.isFinite(n) || n < 1 || n > 3999) return { titre: 'Les chiffres romains usuels vont de 1 à 3 999', valeur: null, unite: 't', lignes: [] };
+      return { titre: 'En chiffres romains', valeur: enRomain(n), unite: 't', lignes: [['Nombre saisi', n, 'n']] };
+    }
+    const t = String(v.saisie).trim().toUpperCase();
+    let n = 0, i = 0;
+    for (const [x, r] of ROMAINS) while (t.startsWith(r, i)) { n += x; i += r.length; }
+    if (t === '' || i !== t.length || enRomain(n) !== t) return { titre: "Ce n'est pas un nombre romain valide (lettres I, V, X, L, C, D, M)", valeur: null, unite: 't', lignes: [] };
+    return { titre: 'En chiffres arabes', valeur: n, unite: 'n', lignes: [['Écriture normalisée', t, 't']] };
+  },
+  'nombre-en-lettres': v => {
+    const tot = Math.round(v.montant * 100);
+    if (!Number.isFinite(tot) || tot < 0 || tot > 99999999999) return { titre: 'Entrez un nombre de 0 à 999 999 999,99', valeur: null, unite: 't', lignes: [] };
+    const e = Math.floor(tot / 100), ct = tot % 100, maj = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+    if (v.format === 'nombre') {
+      if (ct > 0) return { titre: 'Choisissez « Montant en euros » pour écrire des décimales', valeur: null, unite: 't', lignes: [] };
+      return { titre: 'En toutes lettres', valeur: enLettres(e), unite: 't', lignes: [['Avec majuscule', maj(enLettres(e)), 't']] };
+    }
+    const mot = e % 1e6 === 0 && e > 0 ? ' d’euros' : e >= 2 ? ' euros' : ' euro';
+    const s = enLettres(e) + mot + (ct > 0 ? ` et ${enLettres(ct)} centime${ct > 1 ? 's' : ''}` : '');
+    return { titre: 'Montant en lettres', valeur: s, unite: 't', lignes: [['Pour un chèque, avec majuscule', maj(s), 't'], ['Montant en chiffres', `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(tot / 100)} €`, 't']] };
+  },
+  'date-de-paques': v => {
+    const an = Math.round(v.annee);
+    if (!(an >= 1583 && an <= 9999)) return { titre: 'Le calcul vaut pour les années 1583 à 9999', valeur: null, unite: 't', lignes: [] };
+    const p = paques(an);
+    return { titre: `Dimanche de Pâques ${an}`, valeur: p, unite: 'd', lignes: [['Mercredi des Cendres', p - 46, 'd'], ['Vendredi saint', p - 2, 'd'], ['Lundi de Pâques', p + 1, 'd'], ['Ascension (jeudi)', p + 39, 'd'], ['Dimanche de Pentecôte', p + 49, 'd'], ['Lundi de Pentecôte', p + 50, 'd']] };
   },
   'proportions-recette': v => {
     const k = v.prevu > 0 ? v.voulu / v.prevu : 0;
