@@ -301,6 +301,21 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     const x = r * (Math.min(a, 10) / 4 + Math.max(0, a - 10) / 3);
     return { titre: 'Indemnité légale minimale brute', valeur: x, unite: 'm', lignes: [['Salaire de référence retenu', r, 'm'], ['Équivalent en mois de salaire', r ? x / r : 0, 'n']] };
   },
+  'pecule-vacances-ouvrier-belgique': v => {
+    const base = v.remuneration * 1.08 + v.fictif, brut = base * 0.1538, double = base * 0.068 * 0.1307, solidarite = brut * 0.01;
+    const imposable = brut - double - solidarite, precompte = imposable * (imposable <= 1740 ? 0.1716 : 0.2322);
+    return { titre: 'Pécule de vacances net', valeur: imposable - precompte, unite: 'm', lignes: [['Base de calcul (108 % + salaire fictif)', base, 'm'], ['Pécule brut (15,38 %)', brut, 'm'], ['Retenue sur le double pécule', double, 'm'], ['Retenue de solidarité (1 %)', solidarite, 'm'], ['Pécule imposable', imposable, 'm'], ['Précompte professionnel', precompte, 'm']] };
+  },
+  'preavis-licenciement-belgique': v => {
+    const debut = v.contrat, fin = v.preavis;
+    if (debut < enJour('2014-01-01')) return { titre: 'Contrat commencé avant 2014 : régime différent, non traité ici', valeur: null, unite: 'n', lignes: [] };
+    if (fin <= debut) return { titre: 'Le préavis doit commencer après le début du contrat', valeur: null, unite: 'n', lignes: [] };
+    const g = ageExact(debut, fin), mois = g.ans * 12 + g.mois, nouveau = debut >= enJour('2026-08-01'), plafonne = debut >= enJour('2026-06-01');
+    const T: [number, number][] = [[0, 1], [3, nouveau ? 1 : 3], [4, nouveau ? 1 : 4], [5, nouveau ? 1 : 5], [6, 6], [9, 7], [12, 8], [15, 9], [18, 10], [21, 11], [24, 12], [36, 13], [48, 15], [60, 18], [72, 21], [84, 24], [96, 27], [108, 30], [120, 33], [132, 36], [144, 39], [156, 42], [168, 45], [180, 48], [192, 51], [204, plafonne ? 52 : 54], [216, plafonne ? 52 : 57], [228, plafonne ? 52 : 60], [240, plafonne ? 52 : 62], [252, plafonne ? 52 : 63], [264, plafonne ? 52 : 64], [276, plafonne ? 52 : 65]];
+    if (!plafonne && mois >= 288) return { titre: "Plus de 23 ans d'ancienneté : tableau non repris ici, voir la page officielle", valeur: null, unite: 'n', lignes: [] };
+    let sem = 1; for (const [m, s] of T) if (mois >= m) sem = s;
+    return { titre: 'Préavis à respecter par l\'employeur, en semaines', valeur: sem, unite: 'n', lignes: [['Ancienneté retenue', `${g.ans} an${g.ans > 1 ? 's' : ''} et ${g.mois} mois`, 't'], ['Tableau appliqué', nouveau ? 'Contrat commencé à partir du 1er août 2026' : plafonne ? 'Contrat commencé du 1er juin au 31 juillet 2026' : 'Contrat commencé avant le 1er juin 2026', 't']] };
+  },
   'conges-payes-france': v => {
     const j = Math.min(30, Math.ceil(v.mois * 2.5 - 1e-9));
     return { titre: 'Jours ouvrables acquis', valeur: j, unite: 'n', lignes: [['Soit, en semaines', j / 6, 'n'], ['Jours restants', j - v.pris, 'n']] };
