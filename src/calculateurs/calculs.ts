@@ -329,6 +329,12 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     const decote = brut <= (couple ? 3277 : 1982) ? Math.min(brut, Math.max(0, (couple ? 1483 : 897) - brut * .4525)) : 0, net = brut - decote;
     return { titre: "Impôt estimé, avant réductions et crédits d'impôt", valeur: net, unite: 'm', lignes: [['Impôt brut', brut, 'm'], ['Décote', decote, 'm'], ['Nombre de parts', parts, 'n'], ["Taux moyen d'imposition", v.revenu ? net / v.revenu * 100 : 0, 'p']] };
   },
+  'salaire-brut-net-suisse': v => {
+    const mois = Number(v.mois), brut = v.brut * mois, retraite = v.age === 'retraite';
+    const avs = Math.max(0, brut - (retraite ? 16800 : 0)) * 0.053, ac = retraite ? 0 : Math.min(brut, 148200) * 0.011;
+    const lpp = brut * v.lpp / 100, autres = brut * v.autres / 100, retenues = avs + ac + lpp + autres, net = brut - retenues;
+    return { titre: 'Salaire net par mois (avant impôt)', valeur: net / mois, unite: 'm', lignes: [['Salaire brut annuel', brut, 'm'], ['AVS, AI et APG (5,3 %)', avs, 'm'], ['Assurance-chômage (1,1 %)', ac, 'm'], ['LPP et autres retenues saisies', lpp + autres, 'm'], ['Salaire net annuel', net, 'm'], ['Part des retenues dans le brut', brut ? retenues / brut * 100 : 0, 'p']] };
+  },
   'prime-precarite-cdd-france': v => { const x = v.remuneration * Number(v.taux) / 100; return { titre: 'Indemnité de fin de contrat brute', valeur: x, unite: 'm', lignes: [['Rémunération et indemnité', v.remuneration + x, 'm']] }; },
   'emoluments-notaire-france': v => {
     const x = [[0, 6500, 3.87], [6500, 17000, 1.596], [17000, 60000, 1.064], [60000, Infinity, .799]].reduce((t, [a, b, k]) => t + Math.max(0, Math.min(v.prix, b) - a) * k / 100, 0);
