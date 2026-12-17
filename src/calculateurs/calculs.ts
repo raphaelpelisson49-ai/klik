@@ -707,6 +707,17 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
   'proportions-recette': v => {
     const k = v.prevu > 0 ? v.voulu / v.prevu : 0;
     return { titre: 'Quantité à prévoir', valeur: v.quantite * k, unite: 'n', lignes: [['Coefficient multiplicateur', k, 'n'], ['Quantité par personne', v.prevu > 0 ? v.quantite / v.prevu : 0, 'n']] };
+  },
+  'escompte-reglement': v => {
+    const d = v.remise / 100, j = v.echeance - v.delai;
+    const simple = j > 0 && d < 1 ? d / (1 - d) * 365 / j * 100 : 0, compose = j > 0 && d < 1 ? (Math.pow(1 / (1 - d), 365 / j) - 1) * 100 : 0;
+    return { titre: 'Taux annuel équivalent', valeur: simple, unite: 'p', lignes: [['Économie si vous payez vite', v.montant * d, 'm'], ['Montant à payer avec l\'escompte', v.montant * (1 - d), 'm'], ['Jours gagnés sur l\'échéance', j, 'n'], ['Taux annuel équivalent avec réinvestissement', compose, 'p']] };
+  },
+  'delai-recuperation': v => {
+    const net = v.gain - v.charges;
+    if (!(net > 0)) return { titre: 'Délai de récupération', valeur: 'Jamais : le gain net est nul ou négatif', unite: 't', lignes: [['Gain net par mois', net, 'm']] };
+    const mois = v.investissement / net;
+    return { titre: 'Délai de récupération (mois)', valeur: mois, unite: 'n', lignes: [['Gain net par mois', net, 'm'], ['Délai en années', mois / 12, 'n'], ['Gain net après 3 ans, investissement déduit', net * 36 - v.investissement, 'm']] };
   }
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];
