@@ -56,6 +56,10 @@ const POIDS: Table = { g: ['grammes', 0.001], kg: ['kilogrammes', 1], t: ['tonne
 const LONGUEUR: Table = { mm: ['millimètres', 0.001], cm: ['centimètres', 0.01], m: ['mètres', 1], km: ['kilomètres', 1000], in: ['pouces', 0.0254], ft: ['pieds', 0.3048], yd: ['yards', 0.9144], mi: ['miles', 1609.344], nm: ['milles marins', 1852] };
 const VOLUME: Table = { ml: ['millilitres', 0.001], cl: ['centilitres', 0.01], l: ['litres', 1], tsp: ['cuillères à café US', 0.00492892159375], tbsp: ['cuillères à soupe US', 0.01478676478125], floz: ['onces liquides US', 0.0295735295625], cup: ['tasses US', 0.2365882365], tm: ['tasses métriques (250 mL)', 0.25], pt: ['pintes US', 0.473176473], gal: ['gallons US', 3.785411784], galuk: ['gallons impériaux', 4.54609] };
 const SURFACE: Table = { cm2: ['centimètres carrés', 0.0001], m2: ['mètres carrés', 1], a: ['ares', 100], ha: ['hectares', 10000], km2: ['kilomètres carrés', 1000000], ft2: ['pieds carrés', 0.09290304], yd2: ['yards carrés', 0.83612736], ac: ['acres', 4046.8564224] };
+const PRESSION: Table = { pa: ['pascals', 1], kpa: ['kilopascals', 1000], mbar: ['millibars', 100], bar: ['bars', 100000], psi: ['psi (livres par pouce carré)', 6894.757293168361], atm: ['atmosphères', 101325], mmhg: ['millimètres de mercure', 101325 / 760] };
+const VITESSE: Table = { kmh: ['kilomètres par heure', 1 / 3.6], ms: ['mètres par seconde', 1], mph: ['miles par heure', 0.44704], kn: ['nœuds', 1852 / 3600], fts: ['pieds par seconde', 0.3048] };
+const OCTETS: Table = { bit: ['bits', 0.125], o: ['octets', 1], ko: ['kilooctets (1 000 octets)', 1e3], mo: ['mégaoctets (10^6 octets)', 1e6], go: ['gigaoctets (10^9 octets)', 1e9], to: ['téraoctets (10^12 octets)', 1e12], kio: ['kibioctets (1 024 octets)', 1024], mio: ['mébioctets (1 024² octets)', 1024 ** 2], gio: ['gibioctets (1 024³ octets)', 1024 ** 3], tio: ['tébioctets (1 024⁴ octets)', 1024 ** 4] };
+const ANGLES: Table = { deg: ['degrés', 1], rad: ['radians', 180 / Math.PI], gon: ['grades', 0.9], tr: ['tours', 360], min: ["minutes d'arc", 1 / 60], sec: ["secondes d'arc", 1 / 3600] };
 const ROMAINS: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
 const enRomain = (n: number) => ROMAINS.reduce((s, [v, r]) => { while (n >= v) { s += r; n -= v; } return s; }, '');
 const MOTS = ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize'];
@@ -718,6 +722,60 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     if (!(net > 0)) return { titre: 'Délai de récupération', valeur: 'Jamais : le gain net est nul ou négatif', unite: 't', lignes: [['Gain net par mois', net, 'm']] };
     const mois = v.investissement / net;
     return { titre: 'Délai de récupération (mois)', valeur: mois, unite: 'n', lignes: [['Gain net par mois', net, 'm'], ['Délai en années', mois / 12, 'n'], ['Gain net après 3 ans, investissement déduit', net * 36 - v.investissement, 'm']] };
+  },
+  'convertir-pression': v => convertir(v, PRESSION),
+  'convertir-vitesse': v => convertir(v, VITESSE),
+  'convertir-octets': v => convertir(v, OCTETS),
+  'convertir-angles': v => convertir(v, ANGLES),
+  'taux-attrition': v => {
+    const t = v.debut > 0 ? v.perdus / v.debut : 0, m = v.mois > 0 ? v.mois : 1;
+    if (!(t > 0 && t < 1)) return { titre: "Taux d'attrition", valeur: t * 100, unite: 'p', lignes: [] };
+    return { titre: "Taux d'attrition sur la période", valeur: t * 100, unite: 'p', lignes: [['Durée de vie moyenne d\'un client (mois)', m / t, 'n'], ['Taux d\'attrition sur 12 mois', (1 - Math.pow(1 - t, 12 / m)) * 100, 'p'], ['Clients restants après 12 mois, sans nouveaux clients', v.debut * Math.pow(1 - t, 12 / m), 'n']] };
+  },
+  'offre-lot-remise': v => {
+    const tot = v.payes + v.offerts;
+    if (!(tot > 0)) return { titre: 'Remise réelle', valeur: 0, unite: 'p', lignes: [] };
+    return { titre: 'Remise réelle', valeur: v.offerts / tot * 100, unite: 'p', lignes: [['Prix à payer pour le lot', v.prix * v.payes, 'm'], ['Prix réel par article', v.prix * v.payes / tot, 'm'], ['Économie sur le lot', v.prix * v.offerts, 'm']] };
+  },
+  'suites-numeriques': v => {
+    const n = Math.floor(v.rang), geo = v.type === 'geo';
+    if (!(n >= 1)) return { titre: 'Indiquez un rang entier au moins égal à 1', valeur: null, unite: 'n', lignes: [] };
+    const u = geo ? v.premier * Math.pow(v.raison, n - 1) : v.premier + (n - 1) * v.raison;
+    const s = geo ? (v.raison === 1 ? n * v.premier : v.premier * (1 - Math.pow(v.raison, n)) / (1 - v.raison)) : n * (v.premier + u) / 2;
+    return { titre: `Terme de rang ${n}`, valeur: u, unite: 'n', lignes: [[`Somme des ${n} premiers termes`, s, 'n']] };
+  },
+  'decomposition-premiers': v => {
+    let x = Math.floor(v.nombre);
+    if (!(x >= 2 && x <= 1e12)) return { titre: 'Entrez un entier entre 2 et 1 000 000 000 000', valeur: null, unite: 'n', lignes: [] };
+    const orig = x, f: [number, number][] = [];
+    for (let p = 2; p * p <= x; p += p === 2 ? 1 : 2) { let k = 0; while (x % p === 0) { x /= p; k++; } if (k) f.push([p, k]); }
+    if (x > 1) f.push([x, 1]);
+    const sup = (k: number) => String(k).split('').map(d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]).join('');
+    const txt = f.map(([p, k]) => k > 1 ? `${p}${sup(k)}` : `${p}`).join(' × ');
+    const nb = f.reduce((a, [, k]) => a * (k + 1), 1), som = f.reduce((a, [p, k]) => a * (Math.pow(p, k + 1) - 1) / (p - 1), 1);
+    return { titre: `${fr(orig)} = ${txt}`, valeur: f.length === 1 && f[0][1] === 1 ? 'Nombre premier' : txt, unite: 't', lignes: [['Nombre de diviseurs', nb, 'n'], ['Somme des diviseurs', som, 'n']] };
+  },
+  'aire-triangle': v => {
+    const [a, b, c] = [v.a, v.b, v.c], p = (a + b + c) / 2, d = p * (p - a) * (p - b) * (p - c);
+    if (!(a > 0 && b > 0 && c > 0 && d > 0)) return { titre: 'Ces trois côtés ne forment pas un triangle', valeur: null, unite: 'n', lignes: [] };
+    const A = Math.sqrt(d), t = [a, b, c].sort((x, y) => x - y), eps = 1e-9 * t[2] * t[2];
+    const type = Math.abs(t[0] * t[0] + t[1] * t[1] - t[2] * t[2]) < eps ? 'rectangle' : t[0] * t[0] + t[1] * t[1] < t[2] * t[2] ? 'obtusangle' : 'acutangle';
+    const forme = Math.abs(a - b) < 1e-12 && Math.abs(b - c) < 1e-12 ? 'équilatéral' : (Math.abs(a - b) < 1e-12 || Math.abs(b - c) < 1e-12 || Math.abs(a - c) < 1e-12) ? 'isocèle' : 'scalène';
+    return { titre: 'Aire du triangle', valeur: A, unite: 'n', lignes: [['Périmètre', 2 * p, 'n'], ['Hauteur relative au côté c', 2 * A / c, 'n'], ['Nature du triangle', `${forme}, ${type}`, 't']] };
+  },
+  'volume-sphere-cone': v => {
+    const a = v.a, h = v.h, pi = Math.PI;
+    if (v.forme === 'sphere') return { titre: 'Volume de la sphère', valeur: 4 / 3 * pi * a ** 3, unite: 'n', lignes: [['Aire de la surface', 4 * pi * a * a, 'n']] };
+    if (v.forme === 'cone') return { titre: 'Volume du cône', valeur: pi * a * a * h / 3, unite: 'n', lignes: [['Aire totale (base comprise)', pi * a * (a + Math.hypot(a, h)), 'n'], ['Génératrice (côté oblique)', Math.hypot(a, h), 'n']] };
+    return { titre: 'Volume de la pyramide à base carrée', valeur: a * a * h / 3, unite: 'n', lignes: [['Aire totale (base comprise)', a * a + 2 * a * Math.hypot(a / 2, h), 'n'], ['Hauteur d\'une face triangulaire', Math.hypot(a / 2, h), 'n']] };
+  },
+  'equation-de-droite': v => {
+    const dx = v.x2 - v.x1, dy = v.y2 - v.y1;
+    if (dx === 0 && dy === 0) return { titre: 'Les deux points sont identiques', valeur: null, unite: 'n', lignes: [] };
+    const lignes: [string, number | string, Unite][] = [['Distance entre les deux points', Math.hypot(dx, dy), 'n'], ['Milieu du segment, abscisse', (v.x1 + v.x2) / 2, 'n'], ['Milieu du segment, ordonnée', (v.y1 + v.y2) / 2, 'n']];
+    if (dx === 0) return { titre: `Droite verticale : x = ${fr(v.x1)}`, valeur: `x = ${fr(v.x1)}`, unite: 't', lignes };
+    const m = dy / dx, b = v.y1 - m * v.x1;
+    return { titre: 'Coefficient directeur (pente)', valeur: m, unite: 'n', lignes: [['Ordonnée à l\'origine', b, 'n'], ['Équation de la droite', `y = ${fr(m)}x ${b < 0 ? '−' : '+'} ${fr(Math.abs(b))}`, 't'], ...lignes] };
   }
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];
