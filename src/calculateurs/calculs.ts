@@ -776,6 +776,76 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     if (dx === 0) return { titre: `Droite verticale : x = ${fr(v.x1)}`, valeur: `x = ${fr(v.x1)}`, unite: 't', lignes };
     const m = dy / dx, b = v.y1 - m * v.x1;
     return { titre: 'Coefficient directeur (pente)', valeur: m, unite: 'n', lignes: [['Ordonnée à l\'origine', b, 'n'], ['Équation de la droite', `y = ${fr(m)}x ${b < 0 ? '−' : '+'} ${fr(Math.abs(b))}`, 't'], ...lignes] };
+  },
+  'coordonnees-gps': v => {
+    const dec = (x: number) => x.toFixed(6).replace('.', ',').replace('-', '−');
+    if (v.mode === 'dms') {
+      const x = v.deg, a = Math.abs(x);
+      if (!(a <= 180)) return { titre: 'Une coordonnée ne dépasse pas 180 degrés', valeur: null, unite: 'n', lignes: [] };
+      let d = Math.floor(a), m = Math.floor((a - d) * 60), sc = Math.round(((a - d) * 60 - m) * 60 * 100) / 100;
+      if (sc >= 60) { sc -= 60; m += 1; } if (m >= 60) { m -= 60; d += 1; }
+      return { titre: 'Degrés, minutes, secondes', valeur: `${x < 0 ? '−' : ''}${d}° ${m}′ ${sc.toFixed(2).replace('.', ',')}″`, unite: 't', lignes: [['Degrés décimaux', dec(x), 't'], ['Signe', x < 0 ? 'Sud pour une latitude, Ouest pour une longitude' : 'Nord pour une latitude, Est pour une longitude', 't']] };
+    }
+    if (!(v.min < 60 && v.sec < 60 && v.deg <= 180)) return { titre: 'Minutes et secondes doivent rester sous 60', valeur: null, unite: 'n', lignes: [] };
+    const a = v.deg + v.min / 60 + v.sec / 3600, x = v.signe === 'neg' ? -a : a;
+    return { titre: 'Degrés décimaux', valeur: dec(x), unite: 't', lignes: [['Valeur absolue', dec(a), 't'], ['Hémisphère', x < 0 ? 'Sud ou Ouest' : 'Nord ou Est', 't']] };
+  },
+  'distance-gps': v => {
+    const r = Math.PI / 180, R = 6371.0088;
+    if (Math.abs(v.lat1) > 90 || Math.abs(v.lat2) > 90 || Math.abs(v.lon1) > 180 || Math.abs(v.lon2) > 180) return { titre: 'Latitude entre −90 et 90, longitude entre −180 et 180', valeur: null, unite: 'n', lignes: [] };
+    const f1 = v.lat1 * r, f2 = v.lat2 * r, dl = (v.lon2 - v.lon1) * r;
+    const h = Math.sin((f2 - f1) / 2) ** 2 + Math.cos(f1) * Math.cos(f2) * Math.sin(dl / 2) ** 2;
+    const km = 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+    const cap = (Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)) / r + 360) % 360;
+    return { titre: 'Distance à vol d\'oiseau (km)', valeur: km, unite: 'n', lignes: [['En miles', km / 1.609344, 'n'], ['En milles marins', km / 1.852, 'n'], ['Cap initial (degrés depuis le nord)', km < 1e-9 ? 0 : cap, 'n']] };
+  },
+  'dilution-produit': v => {
+    if (v.mode === 'ratio') {
+      const prod = v.volume / (v.parts + 1), eau = v.volume - prod;
+      return { titre: 'Produit à verser (litres)', valeur: prod, unite: 'n', lignes: [['Produit en millilitres', prod * 1000, 'n'], ['Eau à ajouter (litres)', eau, 'n'], ['Concentration obtenue', 100 / (v.parts + 1), 'p']] };
+    }
+    if (!(v.c1 > 0) || v.c2 > v.c1) return { titre: 'La concentration voulue doit être inférieure à celle du produit', valeur: null, unite: 'n', lignes: [] };
+    const prod = v.volume * v.c2 / v.c1;
+    return { titre: 'Produit à verser (litres)', valeur: prod, unite: 'n', lignes: [['Produit en millilitres', prod * 1000, 'n'], ['Eau à ajouter (litres)', v.volume - prod, 'n'], ['Parts d\'eau pour 1 part de produit', prod > 0 ? (v.volume - prod) / prod : 0, 'n']] };
+  },
+  'systeme-equations': v => {
+    const { a1, b1, c1, a2, b2, c2 } = v, D = a1 * b2 - a2 * b1;
+    const nul = (a: number, b: number) => a === 0 && b === 0;
+    if ((nul(a1, b1) && c1 !== 0) || (nul(a2, b2) && c2 !== 0)) return { titre: 'Aucune solution', valeur: 'aucune solution', unite: 't', lignes: [['Raison', 'Une équation se réduit à 0 = un nombre non nul', 't']] };
+    if (nul(a1, b1) || nul(a2, b2)) return { titre: 'Une infinité de solutions', valeur: 'infinité de solutions', unite: 't', lignes: [['Raison', 'Une des équations est toujours vraie', 't']] };
+    const Dx = c1 * b2 - c2 * b1, Dy = a1 * c2 - a2 * c1;
+    if (D === 0) return Dx === 0 && Dy === 0
+      ? { titre: 'Une infinité de solutions', valeur: 'infinité de solutions', unite: 't', lignes: [['Raison', 'Les deux équations décrivent la même droite', 't']] }
+      : { titre: 'Aucune solution', valeur: 'aucune solution', unite: 't', lignes: [['Raison', 'Les deux droites sont parallèles et distinctes', 't']] };
+    const x = Dx / D, y = Dy / D;
+    return { titre: 'Solution du système', valeur: `x = ${fr(x)} ; y = ${fr(y)}`, unite: 't', lignes: [['x', x, 'n'], ['y', y, 'n'], ['Déterminant', D, 'n']] };
+  },
+  'taille-echantillon': v => {
+    const z = ({ '90': 1.6448536, '95': 1.9599640, '99': 2.5758293 } as Record<string, number>)[v.niveau], p = v.proportion / 100, e = v.marge / 100;
+    if (!(e > 0) || p > 1) return { titre: 'Marge d\'erreur à renseigner', valeur: null, unite: 'n', lignes: [] };
+    const n0 = z * z * p * (1 - p) / (e * e);
+    const n = v.population > 0 ? n0 / (1 + (n0 - 1) / v.population) : n0;
+    return { titre: 'Taille d\'échantillon nécessaire', valeur: Math.ceil(n - 1e-9), unite: 'n', lignes: [['Sans correction de population', Math.ceil(n0 - 1e-9), 'n'], ['Valeur critique z', z, 'n']] };
+  },
+  'test-ab': v => {
+    const { na, ca, nb, cb } = v;
+    if (!(na > 0 && nb > 0) || ca > na || cb > nb) return { titre: 'Les conversions ne peuvent pas dépasser les visiteurs', valeur: null, unite: 'n', lignes: [] };
+    const pa = ca / na, pb = cb / nb, pool = (ca + cb) / (na + nb), se = Math.sqrt(pool * (1 - pool) * (1 / na + 1 / nb));
+    if (se === 0) return { titre: 'Aucune variation à comparer', valeur: null, unite: 'n', lignes: [] };
+    const z = (pb - pa) / se, erfc = (x: number) => { const t = 1 / (1 + 0.5 * Math.abs(x)); const r = t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))); return x >= 0 ? r : 2 - r; };
+    const pv = erfc(Math.abs(z) / Math.SQRT2);
+    return { titre: 'Probabilité que l\'écart vienne du hasard', valeur: pv * 100, unite: 'p', lignes: [['Taux de conversion de A', pa * 100, 'p'], ['Taux de conversion de B', pb * 100, 'p'], ['Écart relatif de B par rapport à A', pa > 0 ? (pb / pa - 1) * 100 : 0, 'p'], ['Indicateur z', z, 'n'], ['Verdict à 95 %', pv < 0.05 ? 'Écart significatif' : 'Écart non significatif : le hasard suffit à l\'expliquer', 't']] };
+  },
+  'taux-effectif-pret': v => {
+    const N = Math.round(v.annees * 12), r0 = v.taux / 1200;
+    const mens = r0 === 0 ? v.montant / N : v.montant * r0 / (1 - (1 + r0) ** -N), P = mens + v.assurance, net = v.montant - v.frais;
+    if (!(net > 0)) return { titre: 'Les frais dépassent le capital emprunté', valeur: null, unite: 'n', lignes: [] };
+    const vaut = (r: number) => r === 0 ? P * N : P * (1 - (1 + r) ** -N) / r;
+    let lo = 0, hi = 1;
+    if (vaut(0) < net) return { titre: 'Le total remboursé est inférieur au capital net reçu', valeur: null, unite: 'n', lignes: [] };
+    for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (vaut(mid) > net) lo = mid; else hi = mid; }
+    const rm = (lo + hi) / 2, eff = ((1 + rm) ** 12 - 1) * 100;
+    return { titre: 'Taux effectif annuel', valeur: eff, unite: 'p', lignes: [['Mensualité hors assurance', mens, 'm'], ['Mensualité assurance comprise', P, 'm'], ['Coût total (intérêts, frais, assurance)', P * N - v.montant + v.frais, 'm'], ['Taux nominal annuel saisi', v.taux, 'p']] };
   }
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];
