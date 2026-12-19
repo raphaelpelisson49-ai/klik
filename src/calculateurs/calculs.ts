@@ -134,6 +134,12 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     const r = v.salaire * part;
     return { titre: 'Retenue brute', valeur: r, unite: 'm', lignes: [['Part du mois retenue', part * 100, 'p'], ['Brut restant ce mois-ci', v.salaire - r, 'm']] };
   },
+  'indemnites-journalieres-maladie-france': v => {
+    const base = Math.min(v.salaire, 2656.29) * 3 / 91.25;
+    const ij = Math.min(Math.floor(base * 50) / 100, 42.97);
+    const payes = Math.max(0, v.jours - (v.carence === 'non' ? 0 : 3));
+    return { titre: 'Indemnité brute par jour', valeur: ij, unite: 'm', lignes: [['Salaire journalier de base', base, 'm'], ['Jours indemnisés', payes, 'n'], ['Total brut versé', ij * payes, 'm']] };
+  },
   'heures-supplementaires-france': v => {
     const hs = Math.max(0, v.heures - 35), a = Math.min(hs, 8), b = hs - a;
     const pa = a * v.taux * 1.25, pb = b * v.taux * 1.5;
