@@ -57,6 +57,8 @@ const LONGUEUR: Table = { mm: ['millimètres', 0.001], cm: ['centimètres', 0.01
 const VOLUME: Table = { ml: ['millilitres', 0.001], cl: ['centilitres', 0.01], l: ['litres', 1], tsp: ['cuillères à café US', 0.00492892159375], tbsp: ['cuillères à soupe US', 0.01478676478125], floz: ['onces liquides US', 0.0295735295625], cup: ['tasses US', 0.2365882365], tm: ['tasses métriques (250 mL)', 0.25], pt: ['pintes US', 0.473176473], gal: ['gallons US', 3.785411784], galuk: ['gallons impériaux', 4.54609] };
 const SURFACE: Table = { cm2: ['centimètres carrés', 0.0001], m2: ['mètres carrés', 1], a: ['ares', 100], ha: ['hectares', 10000], km2: ['kilomètres carrés', 1000000], ft2: ['pieds carrés', 0.09290304], yd2: ['yards carrés', 0.83612736], ac: ['acres', 4046.8564224] };
 const PRESSION: Table = { pa: ['pascals', 1], kpa: ['kilopascals', 1000], mbar: ['millibars', 100], bar: ['bars', 100000], psi: ['psi (livres par pouce carré)', 6894.757293168361], atm: ['atmosphères', 101325], mmhg: ['millimètres de mercure', 101325 / 760] };
+const PUISSANCE: Table = { w: ['watts', 1], kw: ['kilowatts', 1000], mw: ['mégawatts', 1e6], cv: ['chevaux-vapeur (ch, 735,499 W)', 75 * 9.80665], hp: ['horsepower mécaniques (hp, 745,7 W)', 550 * 0.3048 * 0.45359237 * 9.80665], btuh: ['BTU par heure', 1055.05585262 / 3600] };
+const ENERGIE: Table = { j: ['joules', 1], kj: ['kilojoules', 1000], mj: ['mégajoules', 1e6], wh: ['wattheures', 3600], kwh: ['kilowattheures', 3.6e6], cal: ['calories', 4.184], kcal: ['kilocalories', 4184], btu: ['BTU', 1055.05585262] };
 const VITESSE: Table = { kmh: ['kilomètres par heure', 1 / 3.6], ms: ['mètres par seconde', 1], mph: ['miles par heure', 0.44704], kn: ['nœuds', 1852 / 3600], fts: ['pieds par seconde', 0.3048] };
 const OCTETS: Table = { bit: ['bits', 0.125], o: ['octets', 1], ko: ['kilooctets (1 000 octets)', 1e3], mo: ['mégaoctets (10^6 octets)', 1e6], go: ['gigaoctets (10^9 octets)', 1e9], to: ['téraoctets (10^12 octets)', 1e12], kio: ['kibioctets (1 024 octets)', 1024], mio: ['mébioctets (1 024² octets)', 1024 ** 2], gio: ['gibioctets (1 024³ octets)', 1024 ** 3], tio: ['tébioctets (1 024⁴ octets)', 1024 ** 4] };
 const ANGLES: Table = { deg: ['degrés', 1], rad: ['radians', 180 / Math.PI], gon: ['grades', 0.9], tr: ['tours', 360], min: ["minutes d'arc", 1 / 60], sec: ["secondes d'arc", 1 / 3600] };
@@ -852,6 +854,22 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (vaut(mid) > net) lo = mid; else hi = mid; }
     const rm = (lo + hi) / 2, eff = ((1 + rm) ** 12 - 1) * 100;
     return { titre: 'Taux effectif annuel', valeur: eff, unite: 'p', lignes: [['Mensualité hors assurance', mens, 'm'], ['Mensualité assurance comprise', P, 'm'], ['Coût total (intérêts, frais, assurance)', P * N - v.montant + v.frais, 'm'], ['Taux nominal annuel saisi', v.taux, 'p']] };
-  }
+  },
+  'convertir-puissance': v => convertir(v, PUISSANCE),
+  'convertir-energie': v => convertir(v, ENERGIE),
+  'net-promoter-score': v => {
+    const P = Math.max(0, Math.round(v.promoteurs)), A = Math.max(0, Math.round(v.passifs)), D = Math.max(0, Math.round(v.detracteurs)), N = P + A + D;
+    if (N === 0) return { titre: 'Saisissez au moins une réponse', valeur: null, unite: 'n', lignes: [] };
+    const a = P / N, b = D / N, nps = (a - b) * 100, marge = 1.96 * Math.sqrt(Math.max(0, a + b - (a - b) ** 2) / N) * 100;
+    return { titre: 'Net Promoter Score', valeur: nps, unite: 'n', lignes: [['Part de promoteurs', a * 100, 'p'], ['Part de passifs', A / N * 100, 'p'], ['Part de détracteurs', b * 100, 'p'], ['Nombre de réponses', N, 'n'], ['Marge d\'erreur à 95 % (en points)', marge, 'n']] };
+  },
+  'loi-binomiale': v => {
+    const N = Math.round(v.n), K = Math.round(v.k), q = v.p / 100;
+    if (!(N >= 1) || K < 0 || K > N) return { titre: 'k doit être compris entre 0 et n', valeur: null, unite: 't', lignes: [] };
+    const lf = [0]; for (let i = 1; i <= N; i++) lf[i] = lf[i - 1] + Math.log(i);
+    const pmf = (i: number) => q <= 0 ? (i === 0 ? 1 : 0) : q >= 1 ? (i === N ? 1 : 0) : Math.exp(lf[N] - lf[i] - lf[N - i] + i * Math.log(q) + (N - i) * Math.log(1 - q));
+    let egal = 0, moins = 0, plus = 0; for (let i = 0; i <= N; i++) { const x = pmf(i); if (i === K) egal = x; if (i <= K) moins += x; if (i >= K) plus += x; }
+    return { titre: `Probabilité d'obtenir exactement ${K} succès`, valeur: egal * 100, unite: 'p', lignes: [[`Au plus ${K} succès`, Math.min(100, moins * 100), 'p'], [`Au moins ${K} succès`, Math.min(100, plus * 100), 'p'], ['Espérance (nombre moyen de succès)', N * q, 'n'], ['Écart type', Math.sqrt(N * q * (1 - q)), 'n']] };
+  },
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];
