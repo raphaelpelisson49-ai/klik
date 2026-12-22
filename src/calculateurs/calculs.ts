@@ -871,5 +871,17 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     let egal = 0, moins = 0, plus = 0; for (let i = 0; i <= N; i++) { const x = pmf(i); if (i === K) egal = x; if (i <= K) moins += x; if (i >= K) plus += x; }
     return { titre: `Probabilité d'obtenir exactement ${K} succès`, valeur: egal * 100, unite: 'p', lignes: [[`Au plus ${K} succès`, Math.min(100, moins * 100), 'p'], [`Au moins ${K} succès`, Math.min(100, plus * 100), 'p'], ['Espérance (nombre moyen de succès)', N * q, 'n'], ['Écart type', Math.sqrt(N * q * (1 - q)), 'n']] };
   },
+  'loyer-leasing-loa': v => {
+    const i = v.taux / 1200, N = Math.round(v.mois), fin = Math.max(0, v.prix - v.apport);
+    const actu = v.residuelle / Math.pow(1 + i, N), base = fin - actu;
+    if (base < 0) return { titre: 'La valeur finale dépasse le montant financé', valeur: null, unite: 'n', lignes: [] };
+    const loyer = i === 0 ? base / N : base * i / (1 - Math.pow(1 + i, -N));
+    const total = v.apport + loyer * N + v.residuelle;
+    return { titre: 'Loyer mensuel', valeur: loyer, unite: 'm', lignes: [['Total des loyers', loyer * N, 'm'], ['Coût total si vous gardez le bien', total, 'm'], ['Coût du crédit', total - v.prix, 'm'], ['Coût si vous rendez le bien', v.apport + loyer * N, 'm']] };
+  },
+  'additionner-heures': v => {
+    const a = v.h1 * 60 + v.m1, b = v.h2 * 60 + v.m2, t = v.op === 'moins' ? a - b : a + b;
+    return { titre: v.op === 'moins' ? 'Durée restante' : 'Durée totale', valeur: t, unite: 'hm', lignes: [['Total en minutes', t, 'n'], ['En heures décimales', t / 60, 'n']] };
+  },
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];
