@@ -594,6 +594,33 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     const D = v.b * v.b - 4 * v.a * v.c, s = -v.b / (2 * v.a) + 0, r = Math.sqrt(Math.abs(D)) / (2 * Math.abs(v.a)), sommet: [string, number, Unite][] = [['Discriminant', D, 'n'], ['Abscisse du sommet', s, 'n'], ['Ordonnée du sommet', -D / (4 * v.a) + 0, 'n']];
     return { titre: D > 0 ? 'Deux solutions' : D === 0 ? 'Une solution' : 'Deux solutions complexes', valeur: D > 0 ? `${fr(s - r)} et ${fr(s + r)}` : D === 0 ? fr(s) : `${fr(s)} ± ${fr(r)} i`, unite: 't', lignes: sommet };
   },
+  'racines-puissances': v => {
+    const a = v.a, b = v.b, sci = (x: number) => { const [m, e] = x.toExponential(6).split('e'); return `${String(Number(m)).replace('.', ',')} × 10^${Number(e)}`; };
+    const aff = (x: number) => (x !== 0 && (Math.abs(x) >= 1e15 || Math.abs(x) < 1e-6) ? sci(x) : sig(x));
+    const non = (titre: string): Resultat => ({ titre, valeur: null, unite: 't', lignes: [] });
+    if (v.mode === 'racine') {
+      const impair = Number.isInteger(b) && b % 2 === 1;
+      if (!Number.isInteger(b) || b < 2 || (a < 0 && !impair)) return non("Racine impossible : l'indice B doit être un entier d'au moins 2, et A positif si l'indice est pair");
+      const x = b === 2 ? Math.sqrt(a) : (a < 0 ? -1 : 1) * Math.abs(a) ** (1 / b), r = Math.round(x), exact = Number.isInteger(a) && r ** b === a;
+      return { titre: b === 2 ? 'Racine carrée' : b === 3 ? 'Racine cubique' : `Racine ${b}-ième`, valeur: aff(x), unite: 't', lignes: [['Partie entière du résultat', Math.trunc(x), 'n'], ['Entier le plus proche', r, 'n'], ['Le résultat est-il un entier exact ?', exact ? `Oui : ${r} puissance ${b} fait ${a}` : 'Non', 't']] };
+    }
+    if (v.mode === 'puissance') {
+      const x = a ** b;
+      if (!Number.isFinite(x) || (a < 0 && !Number.isInteger(b)) || (a === 0 && b < 0)) return non("Puissance impossible ou trop grande : zéro n'a pas de puissance négative, et un nombre négatif exige un exposant entier");
+      return { titre: 'Puissance', valeur: aff(x), unite: 't', lignes: [['Notation scientifique', x === 0 ? '0' : sci(x), 't'], ['Inverse du résultat', x === 0 ? 'Non défini' : aff(1 / x), 't']] };
+    }
+    if (!(a > 0) || !(b > 0) || b === 1) return non('Logarithme impossible : A doit être strictement positif et la base B positive et différente de 1');
+    const x = b === 10 ? Math.log10(a) : b === 2 ? Math.log2(a) : Math.log(a) / Math.log(b);
+    return { titre: 'Logarithme', valeur: aff(x), unite: 't', lignes: [['Logarithme décimal (base 10)', aff(Math.log10(a)), 't'], ['Logarithme népérien (base e)', aff(Math.log(a)), 't'], ['Logarithme en base 2', aff(Math.log2(a)), 't']] };
+  },
+  'repartition-au-prorata': v => {
+    const p: number[] = v.parts, S = p.reduce((s, x) => s + x, 0);
+    if (p.length < 1 || p.length > 20 || p.some(x => !(x >= 0)) || !(S > 0)) return { titre: 'Saisissez de 1 à 20 coefficients positifs, dont le total est supérieur à zéro', valeur: null, unite: 'm', lignes: [] };
+    const tc = Math.round(v.total * 100), brut = p.map(x => tc * x / S), part = brut.map(x => Math.floor(x + 1e-9));
+    let reste = tc - part.reduce((s, x) => s + x, 0);
+    brut.map((x, i) => [x - part[i], i]).sort((x, y) => y[0] - x[0] || x[1] - y[1]).forEach(([, i]) => { if (reste > 0) { part[i]++; reste--; } });
+    return { titre: 'Plus grosse part', valeur: Math.max(...part) / 100, unite: 'm', lignes: [...part.map((x, i): [string, number | string, Unite] => [`Part n° ${i + 1} (coefficient ${fr(p[i])}, soit ${fr(Math.round(p[i] / S * 1e4) / 100)} %)`, x / 100, 'm']), ['Total réparti', part.reduce((s, x) => s + x, 0) / 100, 'm'], ['Total des coefficients', fr(S), 't']] };
+  },
   'pgcd-ppcm': v => {
     const a = Math.round(v.a), b = Math.round(v.b), g = pgcd(a, b);
     return { titre: 'PGCD', valeur: g, unite: 'n', lignes: [['PPCM', a * b / g, 'n'], ['Fraction A/B simplifiée', `${a / g}/${b / g}`, 't'], ['Premiers entre eux', g === 1 ? 'Oui' : 'Non', 't']] };
