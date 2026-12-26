@@ -910,5 +910,43 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     const a = v.h1 * 60 + v.m1, b = v.h2 * 60 + v.m2, t = v.op === 'moins' ? a - b : a + b;
     return { titre: v.op === 'moins' ? 'Durée restante' : 'Durée totale', valeur: t, unite: 'hm', lignes: [['Total en minutes', t, 'n'], ['En heures décimales', t / 60, 'n']] };
   },
+  'prix-de-revient-moyen': v => {
+    const lots: [number, number][] = [[v.q1, v.p1], [v.q2, v.p2], [v.q3, v.p3]];
+    const q = lots.reduce((s, [a]) => s + a, 0), cout = lots.reduce((s, [a, b]) => s + a * b, 0) + v.frais;
+    if (!(v.q1 > 0) || !(q > 0)) return { titre: 'Quantité à renseigner', valeur: null, unite: 't', lignes: [] };
+    const pru = cout / q, valeur = q * v.cours;
+    return { titre: 'Prix de revient unitaire', valeur: pru, unite: 'm', lignes: [['Quantité totale', q, 'n'], ['Total investi, frais compris', cout, 'm'], ['Valeur au cours actuel', valeur, 'm'], ['Gain ou perte', valeur - cout, 'm'], ['Gain ou perte en pourcentage', cout > 0 ? (valeur - cout) / cout * 100 : 0, 'p']] };
+  },
+  'acheter-ou-louer': v => {
+    const N = Math.round(v.horizon * 12), M = Math.round(v.duree * 12), t = v.taux / 1200, r = v.rendement / 1200;
+    const emprunt = v.prix * (1 + v.frais / 100) - v.apport;
+    if (!(v.prix > 0) || v.apport < 0 || emprunt < 0) return { titre: 'Apport trop élevé ou prix à renseigner', valeur: null, unite: 't', lignes: [] };
+    const mens = emprunt === 0 ? 0 : t === 0 ? emprunt / M : emprunt * t / (1 - (1 + t) ** -M);
+    const charges = v.prix * v.charges / 100 / 12;
+    let dette = emprunt, epProp = 0, epLoc = v.apport, coutAchat = v.apport, coutLoc = 0;
+    for (let i = 0; i < N; i++) {
+      epProp *= 1 + r; epLoc *= 1 + r;
+      const loyer = v.loyer * (1 + v.hausseLoyer / 100) ** Math.floor(i / 12);
+      let paye = charges;
+      if (i < M) { paye += mens; dette = dette * (1 + t) - mens; }
+      coutAchat += paye; coutLoc += loyer;
+      if (paye > loyer) epLoc += paye - loyer; else epProp += loyer - paye;
+    }
+    if (dette < 0) dette = 0;
+    const bien = v.prix * (1 + v.valorisation / 100) ** v.horizon, prop = bien - dette + epProp, loc = epLoc, ecart = prop - loc;
+    return { titre: ecart >= 0 ? 'Avantage à acheter' : 'Avantage à louer', valeur: Math.abs(ecart), unite: 'm', lignes: [['Patrimoine si vous achetez', prop, 'm'], ['Patrimoine si vous louez', loc, 'm'], ['Mensualité du prêt', mens, 'm'], ['Valeur du bien à la fin', bien, 'm'], ['Capital restant dû à la fin', dette, 'm'], ['Total dépensé en loyers', coutLoc, 'm'], ['Total dépensé par le propriétaire, apport compris', coutAchat, 'm']] };
+  },
+  'trigonometrie-triangle-rectangle': v => {
+    if (!(v.angle > 0 && v.angle < 90 && v.valeur > 0)) return { titre: "L'angle doit être entre 0 et 90 degrés", valeur: null, unite: 't', lignes: [] };
+    const a = v.angle * Math.PI / 180, h = v.cote === 'hypotenuse' ? v.valeur : v.cote === 'adjacent' ? v.valeur / Math.cos(a) : v.valeur / Math.sin(a);
+    const adj = h * Math.cos(a), opp = h * Math.sin(a);
+    return { titre: 'Hypoténuse', valeur: h, unite: 'n', lignes: [['Côté adjacent', adj, 'n'], ['Côté opposé', opp, 'n'], ['Deuxième angle aigu, en degrés', 90 - v.angle, 'n'], ['Aire', adj * opp / 2, 'n'], ['Périmètre', adj + opp + h, 'n']] };
+  },
+  'ecran-diagonale-dimensions': v => {
+    const [L, H] = String(v.format).split(':').map(Number), d = v.unite === 'pouces' ? v.diagonale * 2.54 : v.diagonale;
+    if (!(d > 0) || !(L > 0) || !(H > 0)) return { titre: 'Diagonale à renseigner', valeur: null, unite: 't', lignes: [] };
+    const k = Math.hypot(L, H), l = d * L / k, h = d * H / k;
+    return { titre: 'Largeur en centimètres', valeur: l, unite: 'n', lignes: [['Hauteur en centimètres', h, 'n'], ['Surface en centimètres carrés', l * h, 'n'], ['Largeur en pouces', l / 2.54, 'n'], ['Hauteur en pouces', h / 2.54, 'n'], ['Diagonale en centimètres', d, 'n']] };
+  },
 };
 calculs['tva-suisse'] = calculs['tva-belgique'] = calculs['tva-france'];
