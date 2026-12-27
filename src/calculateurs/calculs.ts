@@ -743,6 +743,14 @@ export const calculs: Record<string, (v: Valeurs) => Resultat> = {
     const p = paques(an);
     return { titre: `Dimanche de Pâques ${an}`, valeur: p, unite: 'd', lignes: [['Mercredi des Cendres', p - 46, 'd'], ['Vendredi saint', p - 2, 'd'], ['Lundi de Pâques', p + 1, 'd'], ['Ascension (jeudi)', p + 39, 'd'], ['Dimanche de Pentecôte', p + 49, 'd'], ['Lundi de Pentecôte', p + 50, 'd']] };
   },
+  'poids-volumetrique': v => {
+    const vol = v.diviseur > 0 ? v.longueur * v.largeur * v.hauteur / v.diviseur : 0, fact = Math.max(vol, v.poids);
+    return { titre: 'Poids facturable du colis', valeur: fact, unite: 'n', lignes: [['Poids volumétrique par colis (kg)', vol, 'n'], ['Poids réel par colis (kg)', v.poids, 'n'], ['Poids facturable total (kg)', fact * v.colis, 'n'], ['Le transporteur retient', vol > v.poids ? 'Le poids volumétrique' : 'Le poids réel', 't']] };
+  },
+  'pate-a-pizza': v => {
+    const total = v.pizzas * v.boule, farine = total / (1 + v.hydratation / 100 + v.sel / 100 + v.levure / 100);
+    return { titre: 'Farine à prévoir (g)', valeur: farine, unite: 'n', lignes: [['Pâte totale (g)', total, 'n'], ['Eau (g)', farine * v.hydratation / 100, 'n'], ['Sel (g)', farine * v.sel / 100, 'n'], ['Levure fraîche de boulanger (g)', farine * v.levure / 100, 'n']] };
+  },
   'proportions-recette': v => {
     const k = v.prevu > 0 ? v.voulu / v.prevu : 0;
     return { titre: 'Quantité à prévoir', valeur: v.quantite * k, unite: 'n', lignes: [['Coefficient multiplicateur', k, 'n'], ['Quantité par personne', v.prevu > 0 ? v.quantite / v.prevu : 0, 'n']] };
